@@ -1,0 +1,26 @@
+@page "/search"
+@using LectureSearch.Blazor.Services
+@inject LectureSearchApi Api
+
+<PageTitle>Поиск</PageTitle>
+<h1>Семантический поиск</h1>
+<div class="input-group mb-3"><input class="form-control" @bind="_query" placeholder="Например: нормализация реляционной базы данных" /><button class="btn btn-primary" @onclick="RunSearch">Найти</button></div>
+@if (!string.IsNullOrWhiteSpace(_error)) { <div class="alert alert-danger">@_error</div> }
+<pre class="bg-light p-3">@_result</pre>
+
+@code {
+    private string _query = "";
+    private string _result = "";
+    private string _error = "";
+
+    private async Task RunSearch()
+    {
+        try
+        {
+            var response = await Api.PostAsync("api/v1/search", new { query = _query, videoIds = Array.Empty<Guid>(), courseId = (Guid?)null, limit = 10, mode = "hybrid" });
+            _result = await response.Content.ReadAsStringAsync();
+            _error = "";
+        }
+        catch (Exception ex) { _error = ex.Message; }
+    }
+}

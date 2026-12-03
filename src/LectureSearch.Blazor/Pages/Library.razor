@@ -1,0 +1,26 @@
+@page "/library"
+@using LectureSearch.Blazor.Services
+@inject LectureSearchApi Api
+
+<PageTitle>Библиотека</PageTitle>
+<h1>Библиотека лекций</h1>
+
+@if (!string.IsNullOrWhiteSpace(_error)) { <div class="alert alert-danger">@_error</div> }
+@if (_loading) { <p>Загрузка…</p> }
+else if (_json is not null)
+{
+    <pre class="bg-light p-3">@_json</pre>
+}
+
+@code {
+    private bool _loading = true;
+    private string? _json;
+    private string? _error;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try { _json = await Api.GetAsync("api/v1/videos?page=1&pageSize=20"); }
+        catch (Exception ex) { _error = ex.Message; }
+        finally { _loading = false; }
+    }
+}

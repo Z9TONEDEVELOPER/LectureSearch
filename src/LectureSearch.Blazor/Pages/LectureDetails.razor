@@ -1,0 +1,32 @@
+@page "/lectures/{Id:guid}"
+@using LectureSearch.Blazor.Services
+@inject LectureSearchApi Api
+
+<PageTitle>Лекция</PageTitle>
+<h1>Лекция</h1>
+@if (!string.IsNullOrWhiteSpace(_error)) { <div class="alert alert-danger">@_error</div> }
+<div class="row">
+    <div class="col-lg-8">
+        <video id="lecture-video" controls class="w-100" src="/api/v1/videos/@Id/stream"></video>
+    </div>
+    <div class="col-lg-4"><h5>Оглавление</h5><pre>@_outline</pre></div>
+</div>
+<ul class="nav nav-tabs mt-3"><li class="nav-item"><span class="nav-link active">Транскрипт</span></li><li class="nav-item"><span class="nav-link">Конспект</span></li></ul>
+<pre class="mt-2">@_transcript</pre>
+
+@code {
+    [Parameter] public Guid Id { get; set; }
+    private string _transcript = "";
+    private string _outline = "";
+    private string _error = "";
+
+    protected override async Task OnParametersSetAsync()
+    {
+        try
+        {
+            _transcript = await Api.GetAsync($"api/v1/videos/{Id}/transcript");
+            _outline = await Api.GetAsync($"api/v1/videos/{Id}/outline");
+        }
+        catch (Exception ex) { _error = ex.Message; }
+    }
+}
