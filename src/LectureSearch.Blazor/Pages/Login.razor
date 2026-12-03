@@ -1,0 +1,39 @@
+@page "/login"
+@using LectureSearch.Blazor.Services
+@using System.Text.Json
+@inject LectureSearchApi Api
+
+<PageTitle>Вход</PageTitle>
+<h1>Вход в систему</h1>
+
+<EditForm Model="_model" OnValidSubmit="Submit">
+    <div class="mb-3"><label class="form-label">Email</label><InputText class="form-control" @bind-Value="_model.Email" /></div>
+    <div class="mb-3"><label class="form-label">Пароль</label><InputText type="password" class="form-control" @bind-Value="_model.Password" /></div>
+    <button class="btn btn-primary" type="submit">Войти</button>
+    <button class="btn btn-outline-secondary ms-2" type="button" @onclick="Register">Регистрация</button>
+</EditForm>
+<p class="mt-3">@_message</p>
+
+@code {
+    private LoginModel _model = new();
+    private string _message = "";
+
+    private async Task Submit() => await Handle(await Api.LoginAsync(_model.Email, _model.Password));
+    private async Task Register() => await Handle(await Api.RegisterAsync(_model.Email, _model.Password));
+
+    private async Task Handle(HttpResponseMessage response)
+    {
+        var text = await response.Content.ReadAsStringAsync();
+        if (!response.IsSuccessStatusCode) { _message = text; return; }
+        using var json = JsonDocument.Parse(text);
+        var token = json.RootElement.GetProperty("accessToken").GetString();
+        if (token is not null) Api.SetToken(token);
+        _message = "Успешно авторизовано";
+    }
+
+    private sealed class LoginModel
+    {
+        public string Email { get; set; } = "";
+        public string Password { get; set; } = "";
+    }
+}

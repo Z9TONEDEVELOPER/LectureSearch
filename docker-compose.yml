@@ -1,0 +1,61 @@
+services:
+  postgres:
+    image: pgvector/pgvector:pg17
+    environment:
+      POSTGRES_DB: lecture_search
+      POSTGRES_USER: lecture_search
+      POSTGRES_PASSWORD: lecture_search
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U lecture_search -d lecture_search"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  api:
+    build:
+      context: .
+      dockerfile: src/LectureSearch.Api/Dockerfile
+    environment:
+      ASPNETCORE_URLS: http://+:8080
+      ConnectionStrings__DefaultConnection: Host=postgres;Database=lecture_search;Username=lecture_search;Password=lecture_search
+      Jwt__Key: CHANGE_THIS_PRODUCTION_SECRET_KEY_AT_LEAST_32_CHARS
+      Storage__LocalPath: /data/videos
+    volumes:
+      - video_data:/data/videos
+    depends_on:
+      postgres:
+        condition: service_healthy
+    ports:
+      - "8080:8080"
+
+  worker:
+    build:
+      context: .
+      dockerfile: src/LectureSearch.Worker/Dockerfile
+    environment:
+      ConnectionStrings__DefaultConnection: Host=postgres;Database=lecture_search;Username=lecture_search;Password=lecture_search
+      Storage__LocalPath: /data/videos
+      Media__FfmpegPath: ffmpeg
+      Transcription__Command: whisper
+    volumes:
+      - video_data:/data/videos
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  blazor:
+    build:
+      context: .
+      dockerfile: src/LectureSearch.Blazor/Dockerfile
+    ports:
+      - "5173:80"
+    depends_on:
+      - api
+
+volumes:
+  postgres_data:
+  video_data:
