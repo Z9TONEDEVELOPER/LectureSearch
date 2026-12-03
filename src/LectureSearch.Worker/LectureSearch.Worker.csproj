@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk.Worker">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <UserSecretsId>dotnet-LectureSearch.Worker-4e1e09f1-7542-4bfb-9bb6-07a1e2968743</UserSecretsId>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Extensions.Hosting" Version="10.0.14" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\LectureSearch.Application\LectureSearch.Application.csproj" />
+    <ProjectReference Include="..\LectureSearch.Infrastructure\LectureSearch.Infrastructure.csproj" />
+  </ItemGroup>
+</Project>

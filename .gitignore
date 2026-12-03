@@ -1,0 +1,94 @@
+# macOS
+.DS_Store
+.AppleDouble
+.LSOverride
+._*
+
+# IDEs and editors
+.idea/
+.vscode/
+*.suo
+*.user
+*.userosscache
+*.sln.docstates
+*.code-workspace
+
+# Secrets and environment
+.env
+.env.*
+!.env.example
+*.env
+*.pem
+*.key
+secrets*.json
+appsettings.Development.json
+appsettings.Local.json
+
+# Documentation (local task files)
+*.md
+
+# Databases and local data
+*.db
+*.db-shm
+*.db-wal
+*.sqlite
+*.sqlite3
+*.sqlite-journal
+*.bak
+*.dump
+*.sqlite
+
+# .NET build output
+[Bb]in/
+[Oo]bj/
+*.dll
+*.exe
+*.pdb
+TestResults/
+*.trx
+*.coverage
+*.coveragexml
+
+# NuGet
+packages/
+*.nupkg
+*.snupkg
+
+# Logs and crash dumps
+logs/
+*.log
+*.tlog
+*.cache
+
+# Node/Frontend assets
+node_modules/
+dist/
+wwwroot/dist/
+
+# Media and generated processing artifacts
+storage/
+uploads/
+temp/
+*.mp4
+*.webm
+*.mkv
+*.avi
+*.mov
+*.mp3
+*.wav
+*.m4a
+*.flac
+*.vtt
+*.srt
+
+# Docker local volumes
+.docker/
+volumes/
+
+# OS/temp files
+Thumbs.db
+Desktop.ini
+$RECYCLE.BIN/
+*.tmp
+*.temp
+*~
