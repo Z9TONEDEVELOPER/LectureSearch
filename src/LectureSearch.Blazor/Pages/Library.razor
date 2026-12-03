@@ -1,26 +1,205 @@
 @page "/library"
 @using LectureSearch.Blazor.Services
+@using System.Text.Json
 @inject LectureSearchApi Api
+@inject IJSRuntime JS
+@inject ILogger<Library> Logger
 
-<PageTitle>Библиотека</PageTitle>
-<h1>Библиотека лекций</h1>
+<PageTitle>Библиотека лекций</PageTitle>
+<section class="page-heading heading-with-action">
+    <div><p class="eyebrow">ВАША КОЛЛЕКЦИЯ</p><h1>Библиотека лекций</h1><p class="page-intro">Все материалы, транскрипты и конспекты в одном месте.</p></div>
+    <a class="btn btn-primary" href="/upload"><span class="button-plus">+</span> Добавить лекцию</a>
+</section>
 
 @if (!string.IsNullOrWhiteSpace(_error)) { <div class="alert alert-danger">@_error</div> }
-@if (_loading) { <p>Загрузка…</p> }
-else if (_json is not null)
+<div class="filter-panel">
+    <div class="search-field"><span aria-hidden="true">⌕</span><input class="form-control" @bind="_search" @bind:event="oninput" @onkeydown="HandleKeyDown" placeholder="Найти лекцию по названию…" /></div>
+    <select class="form-select status-select" @bind="_status" aria-label="Фильтр по статусу">
+        <option value="">Все статусы</option>
+        @foreach (var status in Statuses)
+        {
+            <option value="@status">@StatusLabel(status)</option>
+        }
+    </select>
+    <button class="btn btn-primary" @onclick="ApplyFiltersAsync" disabled="@_loading">Найти</button>
+</div>
+<div class="results-meta"><span>@(_loading ? "Обновляем библиотеку…" : $"Лекций: {_total}")</span>@if (!string.IsNullOrWhiteSpace(_status)) { <span class="filter-chip">@StatusLabel(_status) <button aria-label="Сбросить фильтр" @onclick="ClearStatus">×</button></span> }</div>
+@if (_loading) { <div class="loading-panel"><span class="spinner-border spinner-border-sm" role="status"></span> Загружаем ваши лекции…</div> }
+else if (_videos.Count == 0) { <div class="empty-state"><span class="empty-icon">▤</span><h2>@(_total == 0 ? "Здесь появятся ваши лекции" : "Ничего не найдено")</h2><p>@(_total == 0 ? "Добавьте видеофайл или ссылку, чтобы начать собирать свою базу знаний." : "Измените запрос или фильтр статуса.")</p>@if (_total == 0) { <a class="btn btn-primary" href="/upload">Добавить первую лекцию</a> }</div> }
+else
 {
-    <pre class="bg-light p-3">@_json</pre>
+    <div class="lecture-grid">
+        @foreach (var video in _videos)
+        {
+            <article class="lecture-card">
+                <a class="lecture-card-main" href="@($"/lectures/{video.Id}")">
+                    <div class="lecture-cover"><span>▶</span><small>LECTURE</small></div>
+                    <div class="lecture-card-content">
+                        <div class="lecture-card-meta"><span class="@StatusClass(video.Status)">@StatusLabel(video.Status)</span><time>@video.CreatedAt.ToLocalTime().ToString("d MMM yyyy")</time></div>
+                        <h2>@video.Title</h2>
+                        <span class="lecture-open">Открыть лекцию <b>→</b></span>
+                    </div>
+                </a>
+                <div class="lecture-card-actions">
+                    @if (video.Status is "Failed" or "Cancelled")
+                    {
+                        <button class="btn btn-sm btn-outline-secondary" @onclick="() => ReprocessAsync(video.Id)">Повторить обработку</button>
+                    }
+                    <button class="btn btn-sm btn-quiet-danger" @onclick="() => DeleteAsync(video.Id, video.Title)">Удалить</button>
+                </div>
+            </article>
+        }
+    </div>
+    <div class="pagination-row">
+        <span>Страница @_page из @PageCount</span>
+        <div><button class="btn btn-outline-secondary" @onclick="PreviousPageAsync" disabled="@(_page <= 1 || _loading)">← Назад</button><button class="btn btn-outline-secondary" @onclick="NextPageAsync" disabled="@(_page >= PageCount || _loading)">Вперёд →</button></div>
+    </div>
 }
 
 @code {
-    private bool _loading = true;
-    private string? _json;
-    private string? _error;
+    private static readonly string[] Statuses =
+    [
+        "Uploaded", "Queued", "Downloading", "ExtractingAudio", "Transcribing", "Chunking",
+        "Embedding", "GeneratingSummary", "Ready", "Failed", "Cancelled"
+    ];
 
-    protected override async Task OnInitializedAsync()
+    private bool _loading = true;
+    private List<VideoView> _videos = [];
+    private string? _error;
+    private string _search = "";
+    private string _status = "";
+    private int _page = 1;
+    private const int PageSize = 20;
+    private int _total;
+    private int PageCount => Math.Max(1, (int)Math.Ceiling((double)_total / PageSize));
+
+    protected override Task OnInitializedAsync() => LoadPageAsync();
+
+    private async Task LoadPageAsync()
     {
-        try { _json = await Api.GetAsync("api/v1/videos?page=1&pageSize=20"); }
-        catch (Exception ex) { _error = ex.Message; }
+        _loading = true;
+        _error = null;
+        try
+        {
+            var path = $"api/v1/videos?page={_page}&pageSize={PageSize}";
+            if (!string.IsNullOrWhiteSpace(_search))
+                path += $"&search={Uri.EscapeDataString(_search.Trim())}";
+            if (!string.IsNullOrWhiteSpace(_status))
+                path += $"&status={Uri.EscapeDataString(_status)}";
+
+            using var document = JsonDocument.Parse(await Api.GetAsync(path));
+            _total = document.RootElement.GetProperty("total").GetInt32();
+            _videos = document.RootElement.GetProperty("items").EnumerateArray()
+                .Select(x => new VideoView(
+                    x.GetProperty("id").GetGuid(),
+                    x.GetProperty("title").GetString() ?? "",
+                    x.GetProperty("status").GetString() ?? "",
+                    x.GetProperty("createdAt").GetDateTimeOffset()))
+                .ToList();
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Failed to load the video library");
+            _error = "Не удалось загрузить библиотеку лекций.";
+        }
         finally { _loading = false; }
     }
+
+    private async Task ApplyFiltersAsync()
+    {
+        _page = 1;
+        await LoadPageAsync();
+    }
+
+    private Task HandleKeyDown(KeyboardEventArgs args) => args.Key == "Enter" ? ApplyFiltersAsync() : Task.CompletedTask;
+
+    private async Task ClearStatus()
+    {
+        _status = "";
+        await ApplyFiltersAsync();
+    }
+
+    private static string StatusLabel(string status) => status switch
+    {
+        "Uploaded" => "Загружено",
+        "Queued" => "В очереди",
+        "Downloading" => "Скачивается",
+        "ExtractingAudio" => "Подготовка аудио",
+        "Transcribing" => "Транскрибация",
+        "Chunking" => "Подготовка поиска",
+        "Embedding" => "Индексация",
+        "GeneratingSummary" => "Создание конспекта",
+        "Ready" => "Готово",
+        "Failed" => "Ошибка",
+        "Cancelled" => "Отменено",
+        _ => status
+    };
+
+    private static string StatusClass(string status) => status switch
+    {
+        "Ready" => "status-pill status-ready",
+        "Failed" or "Cancelled" => "status-pill status-failed",
+        _ => "status-pill status-progress"
+    };
+
+    private async Task PreviousPageAsync()
+    {
+        if (_page > 1)
+        {
+            _page--;
+            await LoadPageAsync();
+        }
+    }
+
+    private async Task NextPageAsync()
+    {
+        if (_page < PageCount)
+        {
+            _page++;
+            await LoadPageAsync();
+        }
+    }
+
+    private async Task ReprocessAsync(Guid videoId)
+    {
+        try
+        {
+            using var response = await Api.PostAsync($"api/v1/videos/{videoId}/process", new { });
+            if (!response.IsSuccessStatusCode)
+            {
+                _error = "Не удалось поставить лекцию в очередь обработки.";
+                return;
+            }
+            await LoadPageAsync();
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Failed to reprocess video {VideoId}", videoId);
+            _error = "Не удалось поставить лекцию в очередь обработки.";
+        }
+    }
+
+    private async Task DeleteAsync(Guid videoId, string title)
+    {
+        if (!await JS.InvokeAsync<bool>("confirm", $"Удалить лекцию «{title}»?")) return;
+        try
+        {
+            using var response = await Api.DeleteAsync($"api/v1/videos/{videoId}");
+            if (!response.IsSuccessStatusCode)
+            {
+                _error = "Не удалось удалить лекцию.";
+                return;
+            }
+
+            if (_videos.Count == 1 && _page > 1) _page--;
+            await LoadPageAsync();
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Failed to delete video {VideoId}", videoId);
+            _error = "Не удалось удалить лекцию.";
+        }
+    }
+
+    private sealed record VideoView(Guid Id, string Title, string Status, DateTimeOffset CreatedAt);
 }

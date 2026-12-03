@@ -1,5 +1,7 @@
+using LectureSearch.Application.Abstractions.AI;
 using LectureSearch.Application.Abstractions.Persistence;
 using LectureSearch.Application.Abstractions.Storage;
+using LectureSearch.Infrastructure.AI;
 using LectureSearch.Infrastructure.Persistence;
 using LectureSearch.Infrastructure.Storage;
 using Microsoft.EntityFrameworkCore;
@@ -22,6 +24,24 @@ public static class DependencyInjection
 
         var storagePath = config["Storage:LocalPath"] ?? "./storage/videos";
         services.AddSingleton<IVideoStorage>(new LocalVideoStorage(storagePath));
+
+        var embeddingDimensions = int.Parse(config["Embedding:Dimensions"] ?? "768");
+        if (embeddingDimensions != 768)
+            throw new InvalidOperationException("The current pgvector schema requires 768-dimensional embeddings");
+
+        var embeddingEndpoint = config["Embedding:Endpoint"];
+        if (string.IsNullOrWhiteSpace(embeddingEndpoint))
+        {
+            services.AddSingleton<IEmbeddingService, HashEmbeddingService>();
+        }
+        else
+        {
+            services.AddSingleton<IEmbeddingService>(new OpenAiCompatibleEmbeddingService(
+                new HttpClient { Timeout = TimeSpan.FromSeconds(60) },
+                embeddingEndpoint,
+                config["Embedding:Model"] ?? "text-embedding-3-small",
+                embeddingDimensions));
+        }
 
         return services;
     }

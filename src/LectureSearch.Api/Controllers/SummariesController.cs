@@ -24,7 +24,7 @@ public sealed class SummariesController : ControllerBase
         if (!CanAccess(video)) return StatusCode(403);
         var summary = await _db.Summaries.AsNoTracking().Where(x => x.VideoId == videoId)
             .OrderByDescending(x => x.CreatedAt).FirstOrDefaultAsync(ct);
-        return summary is null ? NotFound() : Ok(summary);
+        return summary is null ? NoContent() : Ok(summary);
     }
 
     [HttpPost("summary/generate")]
@@ -33,10 +33,7 @@ public sealed class SummariesController : ControllerBase
         var video = await _db.Videos.FirstOrDefaultAsync(x => x.Id == videoId, ct);
         if (video is null) return NotFound();
         if (!CanAccess(video)) return StatusCode(403);
-        var job = new ProcessingJob(videoId);
-        _db.ProcessingJobs.Add(job);
-        await _db.SaveChangesAsync(ct);
-        return Accepted(new { processingJobId = job.Id, status = "Queued" });
+        return await EnqueueGenerationAsync(videoId, ct);
     }
 
     [HttpGet("outline")]
@@ -56,7 +53,22 @@ public sealed class SummariesController : ControllerBase
         var video = await _db.Videos.FirstOrDefaultAsync(x => x.Id == videoId, ct);
         if (video is null) return NotFound();
         if (!CanAccess(video)) return StatusCode(403);
-        var job = new ProcessingJob(videoId);
+        return await EnqueueGenerationAsync(videoId, ct);
+    }
+
+    private async Task<IActionResult> EnqueueGenerationAsync(Guid videoId, CancellationToken ct)
+    {
+        if (!await _db.Transcripts.AnyAsync(x => x.VideoId == videoId, ct))
+            return Conflict(new { message = "Transcription must be completed before generating a summary or outline." });
+
+        var activeJob = await _db.ProcessingJobs.AsNoTracking().FirstOrDefaultAsync(
+            x => x.VideoId == videoId && x.JobType == "SummaryOnly" &&
+                 (x.Status == LectureSearch.Domain.Enums.ProcessingJobStatus.Queued ||
+                  x.Status == LectureSearch.Domain.Enums.ProcessingJobStatus.Running), ct);
+        if (activeJob is not null)
+            return Accepted(new { processingJobId = activeJob.Id, status = activeJob.Status.ToString() });
+
+        var job = new ProcessingJob(videoId, "SummaryOnly");
         _db.ProcessingJobs.Add(job);
         await _db.SaveChangesAsync(ct);
         return Accepted(new { processingJobId = job.Id, status = "Queued" });

@@ -2,39 +2,182 @@
 @using LectureSearch.Blazor.Services
 @inject LectureSearchApi Api
 
-<PageTitle>Загрузка лекции</PageTitle>
-<h1>Загрузка лекции</h1>
+<PageTitle>Добавить лекцию</PageTitle>
 
-<div class="mb-3"><InputText class="form-control" @bind-Value="_title" placeholder="Название лекции" /></div>
-<div class="mb-3"><InputTextArea class="form-control" @bind-Value="_description" placeholder="Описание" /></div>
-<div class="mb-3"><InputFile class="form-control" OnChange="OnFile" accept="video/mp4,video/webm,.mp4,.webm" /></div>
-<button class="btn btn-primary" disabled="@(_file is null || _uploading)" @onclick="UploadFile">Загрузить</button>
-<p class="mt-3">@_status</p>
+<section class="page-heading">
+    <div>
+        <p class="eyebrow">НОВАЯ ЛЕКЦИЯ</p>
+        <h1>Добавить видео</h1>
+        <p class="page-intro">Загрузите видео со звуком или вставьте ссылку — мы подготовим транскрипт и конспект.</p>
+    </div>
+</section>
+
+<div class="upload-layout">
+    <section class="panel upload-panel">
+        <div class="upload-tabs" role="tablist" aria-label="Способ добавления видео">
+            <button type="button" class="@(_useUrl ? "upload-tab" : "upload-tab active")" @onclick="() => _useUrl = false">
+                <span class="tab-symbol">↑</span> Загрузить файл
+            </button>
+            <button type="button" class="@(_useUrl ? "upload-tab active" : "upload-tab")" @onclick="() => _useUrl = true">
+                <span class="tab-symbol">↗</span> По ссылке
+            </button>
+        </div>
+
+        <div class="form-stack">
+            @if (_useUrl)
+            {
+                <div>
+                    <label class="form-label" for="video-url">Ссылка на видео</label>
+                    <InputText id="video-url" class="form-control form-control-lg" type="url" @bind-Value="_url"
+                               placeholder="https://www.youtube.com/watch?v=…" />
+                    <div class="form-hint">YouTube, Vimeo, Dailymotion, Rutube и VK Video. Только публичные видео.</div>
+                </div>
+                <label class="rights-check">
+                    <input class="form-check-input" type="checkbox" @bind="_rightsConfirmed" />
+                    <span>У меня есть право сохранять и обрабатывать это видео.</span>
+                </label>
+            }
+            else
+            {
+                <label class="dropzone" for="video-file">
+                    <span class="dropzone-icon">↑</span>
+                    <strong>@(_file is null ? "Выберите видеофайл" : _file.Name)</strong>
+                    <span>@(_file is null ? "MP4 или WebM со звуком · до 2 ГБ" : $"{FormatSize(_file.Size)} · нажмите, чтобы изменить")</span>
+                    <InputFile id="video-file" OnChange="OnFile" accept="video/mp4,video/webm,.mp4,.webm" />
+                </label>
+            }
+
+            <div>
+                <label class="form-label" for="video-title">Название <span class="text-muted fw-normal">необязательно</span></label>
+                <InputText id="video-title" class="form-control" @bind-Value="_title" placeholder="Например, Введение в машинное обучение" />
+            </div>
+            <div>
+                <label class="form-label" for="video-description">Описание <span class="text-muted fw-normal">необязательно</span></label>
+                <InputTextArea id="video-description" class="form-control" @bind-Value="_description"
+                               placeholder="Кратко опишите тему лекции" rows="3" />
+            </div>
+
+            @if (!string.IsNullOrWhiteSpace(_error))
+            {
+                <div class="alert alert-danger" role="alert">@_error</div>
+            }
+            @if (_authenticationRequired)
+            {
+                <a class="btn btn-outline-secondary align-self-start" href="/login">Войти снова</a>
+            }
+            @if (_videoId is not null)
+            {
+                <div class="alert alert-success d-flex justify-content-between align-items-center gap-3" role="status">
+                    <span>Лекция добавлена и поставлена в очередь обработки.</span>
+                    <a class="btn btn-sm btn-success" href="@($"/lectures/{_videoId}")">Открыть</a>
+                </div>
+            }
+
+            <button class="btn btn-primary btn-lg align-self-start" disabled="@(!CanSubmit)" @onclick="SubmitAsync">
+                @if (_submitting) { <span class="spinner-border spinner-border-sm me-2" aria-hidden="true"></span> }
+                @(_submitting ? "Добавляем…" : _useUrl ? "Импортировать видео" : "Загрузить и обработать")
+            </button>
+        </div>
+    </section>
+
+    <aside class="panel process-panel">
+        <p class="eyebrow">ЧТО БУДЕТ ДАЛЬШЕ</p>
+        <div class="process-step"><span>01</span><div><strong>Транскрипция</strong><p>Whisper распознает речь и расставит таймкоды.</p></div></div>
+        <div class="process-step"><span>02</span><div><strong>Поиск по смыслу</strong><p>Разобьем текст на фрагменты и создадим индекс.</p></div></div>
+        <div class="process-step"><span>03</span><div><strong>Конспект и главы</strong><p>AI соберет краткое содержание и темы лекции.</p></div></div>
+        <div class="privacy-note"><span>i</span><p>Ссылки принимаются только с поддерживаемых видеоплатформ. Используйте видео, на обработку которых у вас есть права.</p></div>
+    </aside>
+</div>
 
 @code {
     private IBrowserFile? _file;
     private string _title = "";
     private string _description = "";
-    private bool _uploading;
-    private string _status = "";
+    private string _url = "";
+    private string _error = "";
+    private bool _useUrl;
+    private bool _rightsConfirmed;
+    private bool _submitting;
+    private bool _authenticationRequired;
+    private Guid? _videoId;
 
-    private void OnFile(InputFileChangeEventArgs args) => _file = args.File;
+    private bool CanSubmit => !_submitting && (_useUrl
+        ? !string.IsNullOrWhiteSpace(_url) && _rightsConfirmed
+        : _file is not null);
 
-    private async Task UploadFile()
+    private void OnFile(InputFileChangeEventArgs args)
     {
-        if (_file is null) return;
-        _uploading = true;
+        _file = args.File;
+        _error = "";
+        _authenticationRequired = false;
+        _videoId = null;
+        _rightsConfirmed = false;
+    }
+
+    private async Task SubmitAsync()
+    {
+        _submitting = true;
+        _error = "";
+        _videoId = null;
         try
         {
-            using var content = new MultipartFormDataContent();
-            content.Add(new StringContent(_title), "title");
-            content.Add(new StringContent(_description), "description");
-            var stream = _file.OpenReadStream(2147483648);
-            content.Add(new StreamContent(stream), "file", _file.Name);
-            var response = await Api.UploadAsync(content);
-            _status = await response.Content.ReadAsStringAsync();
+            using var response = _useUrl
+                ? await Api.ImportFromUrlAsync(_url.Trim(), _title, _description)
+                : await UploadFileAsync();
+            if (!response.IsSuccessStatusCode)
+            {
+                _authenticationRequired = response.StatusCode == System.Net.HttpStatusCode.Unauthorized;
+                if (_authenticationRequired)
+                {
+                    _error = "Сессия завершилась. Войдите в аккаунт снова, затем повторите добавление видео.";
+                    return;
+                }
+                _error = await ReadErrorAsync(response);
+                return;
+            }
+
+            using var json = System.Text.Json.JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+            _videoId = json.RootElement.GetProperty("videoId").GetGuid();
         }
-        catch (Exception ex) { _status = ex.Message; }
-        finally { _uploading = false; }
+        catch (Exception ex)
+        {
+            _error = $"Не удалось добавить видео: {ex.Message}";
+        }
+        finally
+        {
+            _submitting = false;
+        }
     }
+
+    private async Task<HttpResponseMessage> UploadFileAsync()
+    {
+        if (_file is null) throw new InvalidOperationException("Сначала выберите видеофайл.");
+        using var content = new MultipartFormDataContent();
+        content.Add(new StringContent(_title), "title");
+        content.Add(new StringContent(_description), "description");
+        await using var stream = _file.OpenReadStream(2_147_483_648);
+        content.Add(new StreamContent(stream), "file", _file.Name);
+        return await Api.UploadAsync(content);
+    }
+
+    private static async Task<string> ReadErrorAsync(HttpResponseMessage response)
+    {
+        var body = await response.Content.ReadAsStringAsync();
+        try
+        {
+            using var json = System.Text.Json.JsonDocument.Parse(body);
+            var root = json.RootElement;
+            if (root.TryGetProperty("detail", out var detail)) return detail.GetString() ?? "Запрос отклонён.";
+            if (root.TryGetProperty("title", out var title)) return title.GetString() ?? "Запрос отклонён.";
+            if (root.TryGetProperty("errors", out var errors))
+                return string.Join(" ", errors.EnumerateObject().SelectMany(x => x.Value.EnumerateArray())
+                    .Select(x => x.GetString()).Where(x => !string.IsNullOrWhiteSpace(x)));
+        }
+        catch (System.Text.Json.JsonException) { }
+        return $"Сервер отклонил запрос ({(int)response.StatusCode}).";
+    }
+
+    private static string FormatSize(long size) => size >= 1_073_741_824
+        ? $"{size / 1_073_741_824d:0.##} ГБ"
+        : $"{size / 1_048_576d:0.#} МБ";
 }

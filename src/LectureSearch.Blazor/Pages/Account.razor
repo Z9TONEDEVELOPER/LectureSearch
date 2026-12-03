@@ -1,0 +1,129 @@
+@page "/account"
+@using System.Text.Json
+@using LectureSearch.Blazor.Services
+@inject LectureSearchApi Api
+@inject NavigationManager Navigation
+@inject ILogger<Account> Logger
+
+<PageTitle>Мой аккаунт — LectureSearch</PageTitle>
+
+<section class="page-heading">
+    <div>
+        <p class="eyebrow">ВАШЕ ПРОСТРАНСТВО</p>
+        <h1>Мой аккаунт</h1>
+        <p class="page-intro">Информация об аккаунте и статистика вашей библиотеки.</p>
+    </div>
+</section>
+
+@if (_loading)
+{
+    <div class="loading-panel"><span class="spinner-border spinner-border-sm" role="status"></span> Загружаем аккаунт…</div>
+}
+else if (_unauthorized)
+{
+    <div class="panel account-panel">
+        <h2>Войдите в аккаунт</h2>
+        <p>Сессия завершилась или аккаунт не авторизован. Войдите снова, чтобы открыть библиотеку.</p>
+        <a class="btn btn-primary" href="/login">Войти</a>
+    </div>
+}
+else if (!string.IsNullOrWhiteSpace(_error))
+{
+    <div class="alert alert-danger" role="alert">@_error</div>
+    <button class="btn btn-outline-secondary" @onclick="LoadAccountAsync">Повторить</button>
+}
+else
+{
+    <section class="panel account-panel">
+        <div class="account-profile">
+            <span class="account-avatar account-avatar-large">@AccountInitial</span>
+            <div>
+                <p class="eyebrow">ВЫ ВОШЛИ КАК</p>
+                <h2>@_email</h2>
+                <p class="account-caption">Аккаунт LectureSearch</p>
+            </div>
+        </div>
+        <div class="account-stats">
+            <article><span>Всего лекций</span><strong>@_totalVideos</strong></article>
+            <article><span>Обработано</span><strong>@_readyVideos</strong></article>
+            <article><span>В обработке</span><strong>@_processingVideos</strong></article>
+            <article><span>С ошибкой</span><strong>@_failedVideos</strong></article>
+        </div>
+        <div class="account-footer">
+            <a class="btn btn-outline-secondary" href="/library">Открыть библиотеку</a>
+            <button class="btn btn-outline-danger" @onclick="SignOutAsync">Выйти из аккаунта</button>
+        </div>
+    </section>
+}
+
+@code {
+    private bool _loading = true;
+    private bool _unauthorized;
+    private string? _error;
+    private string _email = "";
+    private int _totalVideos;
+    private int _readyVideos;
+    private int _processingVideos;
+    private int _failedVideos;
+    private string AccountInitial => string.IsNullOrWhiteSpace(_email) ? "L" : _email[..1].ToUpperInvariant();
+
+    protected override Task OnInitializedAsync() => LoadAccountAsync();
+
+    private async Task LoadAccountAsync()
+    {
+        _loading = true;
+        _unauthorized = false;
+        _error = null;
+        try
+        {
+            await Api.RestoreSessionAsync();
+            if (!Api.IsAuthenticated)
+            {
+                _unauthorized = true;
+                return;
+            }
+
+            using var response = await Api.GetResponseAsync("api/v1/auth/me");
+            if (response.StatusCode == System.Net.HttpStatusCode.Unauthorized)
+            {
+                _unauthorized = true;
+                return;
+            }
+            if (!response.IsSuccessStatusCode)
+            {
+                _error = "Не удалось загрузить информацию аккаунта.";
+                return;
+            }
+
+            using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+            var root = json.RootElement;
+            _email = root.GetProperty("email").GetString() ?? "";
+            _totalVideos = root.GetProperty("totalVideos").GetInt32();
+            _readyVideos = root.GetProperty("readyVideos").GetInt32();
+            _processingVideos = root.GetProperty("processingVideos").GetInt32();
+            _failedVideos = root.GetProperty("failedVideos").GetInt32();
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Failed to load account details");
+            _error = "Не удалось подключиться к сервису аккаунтов.";
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private async Task SignOutAsync()
+    {
+        try
+        {
+            await Api.LogoutAsync();
+        }
+        catch (Exception ex)
+        {
+            Logger.LogWarning(ex, "Server logout failed; clearing the local session");
+        }
+        Navigation.NavigateTo("/login");
+    }
+}
