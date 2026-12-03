@@ -46,7 +46,13 @@ public sealed class AuthController : ControllerBase
         };
         var result = await _users.CreateAsync(user, request.Password);
         if (!result.Succeeded) return ValidationProblem(string.Join("; ", result.Errors.Select(x => x.Description)));
-        await _users.AddToRoleAsync(user, "User");
+        var roleResult = await _users.AddToRoleAsync(user, "User");
+        if (!roleResult.Succeeded)
+        {
+            await _users.DeleteAsync(user);
+            return Problem("The account was created but could not be assigned its default role",
+                statusCode: StatusCodes.Status500InternalServerError);
+        }
         return await IssueTokensAsync(user, ct);
     }
 
@@ -67,7 +73,24 @@ public sealed class AuthController : ControllerBase
         var user = id is null ? null : await _users.FindByIdAsync(id);
         if (user is null) return Unauthorized();
         var roles = await _users.GetRolesAsync(user);
-        return Ok(new { user.Id, user.Email, Roles = roles });
+        var ownerId = user.Id;
+        var videos = _db.Videos.AsNoTracking();
+        if (!roles.Contains("Administrator")) videos = videos.Where(x => x.OwnerId == ownerId);
+        var totalVideos = await videos.CountAsync();
+        var readyVideos = await videos.CountAsync(x => x.Status == LectureSearch.Domain.Enums.VideoStatus.Ready);
+        var failedVideos = await videos.CountAsync(x =>
+            x.Status == LectureSearch.Domain.Enums.VideoStatus.Failed ||
+            x.Status == LectureSearch.Domain.Enums.VideoStatus.Cancelled);
+        return Ok(new
+        {
+            user.Id,
+            user.Email,
+            Roles = roles,
+            TotalVideos = totalVideos,
+            ReadyVideos = readyVideos,
+            ProcessingVideos = totalVideos - readyVideos - failedVideos,
+            FailedVideos = failedVideos
+        });
     }
 
     [HttpPost("refresh")]
@@ -86,7 +109,9 @@ public sealed class AuthController : ControllerBase
     public async Task<IActionResult> Logout(RefreshRequest request, CancellationToken ct)
     {
         var hash = ComputeHash(request.RefreshToken);
-        var tokens = _db.RefreshTokens.Where(x => x.TokenHash == hash);
+        var userId = User.FindFirstValue(ClaimTypes.NameIdentifier);
+        if (!Guid.TryParse(userId, out var ownerId)) return Unauthorized();
+        var tokens = _db.RefreshTokens.Where(x => x.TokenHash == hash && x.UserId == ownerId);
         await foreach (var token in tokens.AsAsyncEnumerable().WithCancellation(ct)) token.Revoke();
         await _db.SaveChangesAsync(ct);
         return NoContent();

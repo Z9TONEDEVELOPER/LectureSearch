@@ -4,6 +4,7 @@ public enum VideoStatus
 {
     Uploaded,
     Queued,
+    Downloading,
     ExtractingAudio,
     Transcribing,
     Chunking,

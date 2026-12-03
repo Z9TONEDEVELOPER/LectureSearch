@@ -21,5 +21,16 @@ public sealed class LectureSummary
         PromptVersion = promptVersion;
     }
 
-    public void Complete(string content) { Content = content; Status = "Ready"; }
+    public void Complete(string content)
+    {
+        if (string.IsNullOrWhiteSpace(content)) throw new ArgumentException("Summary content is required", nameof(content));
+        Content = content.Trim();
+        Status = "Ready";
+    }
+
+    public void MarkUnavailable()
+    {
+        Content = string.Empty;
+        Status = "Unavailable";
+    }
 }

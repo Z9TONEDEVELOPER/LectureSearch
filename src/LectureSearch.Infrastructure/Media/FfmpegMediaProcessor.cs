@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Globalization;
+using System.Text.Json;
 using LectureSearch.Application.Abstractions.Media;
 
 namespace LectureSearch.Infrastructure.Media;
@@ -17,11 +18,35 @@ public sealed class FfmpegMediaProcessor : IMediaProcessor
 
     public async Task<MediaInfo> GetInfoAsync(string path, CancellationToken ct = default)
     {
-        var result = await RunAsync(_ffprobe, $"-v error -show_entries format=duration -of default=noprint_wrappers=1:nokey=1 \"{path}\"", ct);
+        var result = await RunAsync(_ffprobe,
+            $"-v error -show_entries format=duration:stream=codec_type,codec_name -of json \"{path}\"", ct);
         if (result.ExitCode != 0) throw new InvalidOperationException(result.Error);
-        if (!decimal.TryParse(result.Output.Trim(), NumberStyles.Any, CultureInfo.InvariantCulture, out var duration))
+
+        using var document = JsonDocument.Parse(result.Output);
+        var root = document.RootElement;
+        if (!root.TryGetProperty("format", out var format) ||
+            !format.TryGetProperty("duration", out var durationElement) ||
+            !decimal.TryParse(durationElement.GetString(), NumberStyles.Any, CultureInfo.InvariantCulture, out var duration))
             throw new InvalidOperationException("FFprobe could not determine media duration");
-        return new MediaInfo(duration, null, null);
+
+        string? audioCodec = null;
+        string? videoCodec = null;
+        if (root.TryGetProperty("streams", out var streams))
+        {
+            foreach (var stream in streams.EnumerateArray())
+            {
+                var codecType = stream.TryGetProperty("codec_type", out var typeElement)
+                    ? typeElement.GetString()
+                    : null;
+                var codecName = stream.TryGetProperty("codec_name", out var nameElement)
+                    ? nameElement.GetString()
+                    : null;
+                if (codecType == "audio") audioCodec ??= codecName;
+                if (codecType == "video") videoCodec ??= codecName;
+            }
+        }
+
+        return new MediaInfo(duration, audioCodec, videoCodec);
     }
 
     public async Task<string> ExtractAudioAsync(string path, CancellationToken ct = default)

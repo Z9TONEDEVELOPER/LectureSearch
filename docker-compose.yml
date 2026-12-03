@@ -22,8 +22,11 @@ services:
     environment:
       ASPNETCORE_URLS: http://+:8080
       ConnectionStrings__DefaultConnection: Host=postgres;Database=lecture_search;Username=lecture_search;Password=lecture_search
-      Jwt__Key: CHANGE_THIS_PRODUCTION_SECRET_KEY_AT_LEAST_32_CHARS
+      Jwt__Key: ${JWT_KEY:?Set JWT_KEY in your .env file}
       Storage__LocalPath: /data/videos
+      Embedding__Endpoint: ${Embedding__Endpoint:-}
+      Embedding__Model: ${Embedding__Model:-nomic-embed-text}
+      Embedding__Dimensions: ${Embedding__Dimensions:-768}
     volumes:
       - video_data:/data/videos
     depends_on:
@@ -41,6 +44,18 @@ services:
       Storage__LocalPath: /data/videos
       Media__FfmpegPath: ffmpeg
       Transcription__Command: whisper
+      Transcription__Model: ${Transcription__Model:-base}
+      Embedding__Endpoint: ${Embedding__Endpoint:-}
+      Embedding__Model: ${Embedding__Model:-nomic-embed-text}
+      Embedding__Dimensions: ${Embedding__Dimensions:-768}
+      LLM__Provider: ${LLM__Provider:-OpenAICompatible}
+      LLM__Endpoint: ${LLM__Endpoint:-}
+      LLM__Model: ${LLM__Model:-local-model}
+      LLM__ApiKey: ${LLM__ApiKey:-}
+      LLM__ClientId: ${LLM__ClientId:-}
+      LLM__ClientSecret: ${LLM__ClientSecret:-}
+      LLM__Scope: ${LLM__Scope:-GIGACHAT_API_PERS}
+      LLM__TokenEndpoint: ${LLM__TokenEndpoint:-}
     volumes:
       - video_data:/data/videos
     depends_on:

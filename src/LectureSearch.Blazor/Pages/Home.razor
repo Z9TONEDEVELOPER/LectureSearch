@@ -1,12 +1,53 @@
-﻿@page "/"
+@page "/"
 
-<PageTitle>LectureSearch</PageTitle>
+<PageTitle>Обзор — LectureSearch</PageTitle>
 
-<h1>LectureSearch</h1>
-<p>Семантический поиск по видеолекциям с таймкодами и автоматическим конспектом.</p>
+<section class="hero-panel">
+    <div class="hero-copy">
+        <p class="eyebrow hero-eyebrow"><span class="sparkle">✦</span> ВИДЕО. ЗНАНИЯ. ПОИСК.</p>
+        <h1>Каждая лекция<br />становится <span>находимой.</span></h1>
+        <p class="hero-description">Загружайте видео или добавляйте ссылку. Получайте точную транскрипцию, главы и поиск по смыслу — в одном пространстве.</p>
+        <div class="hero-actions">
+            <a class="btn btn-light btn-lg" href="/upload">Добавить первую лекцию <span class="button-arrow">→</span></a>
+            <a class="hero-secondary-link" href="/search">Попробовать поиск</a>
+        </div>
+        <div class="hero-trust"><span class="status-dot"></span> Whisper · Семантический поиск · AI-конспекты</div>
+    </div>
+    <div class="hero-art" aria-hidden="true">
+        <div class="art-glow"></div>
+        <div class="art-window">
+            <div class="art-window-top"><span></span><span></span><span></span><i>lecture_notes.mp4</i></div>
+            <div class="art-waveform"><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b></div>
+            <div class="art-progress"><span></span></div>
+            <div class="art-transcript"><span>04:32</span><strong>Основная идея заключается в том, чтобы...</strong></div>
+            <div class="art-result"><span class="result-icon">⌕</span><div><small>НАЙДЕНО В ЛЕКЦИИ</small><strong>Градиентный спуск и оптимизация</strong><span>Перейти к 12:48 <b>↗</b></span></div></div>
+        </div>
+        <div class="art-floating-badge"><span>✦</span> Транскрипт готов</div>
+    </div>
+</section>
 
-<div class="row g-3 mt-2">
-    <div class="col-md-4"><div class="card"><div class="card-body"><h5>Загрузка</h5><p>Загрузите MP4 или WebM для обработки.</p><a class="btn btn-primary" href="upload">Загрузить лекцию</a></div></div></div>
-    <div class="col-md-4"><div class="card"><div class="card-body"><h5>Библиотека</h5><p>Просматривайте лекции и статус обработки.</p><a class="btn btn-outline-primary" href="library">Открыть библиотеку</a></div></div></div>
-    <div class="col-md-4"><div class="card"><div class="card-body"><h5>Поиск</h5><p>Ищите темы и переходите к нужному моменту.</p><a class="btn btn-outline-primary" href="search">Начать поиск</a></div></div></div>
-</div>
+<section class="home-section">
+    <div class="section-heading">
+        <div><p class="eyebrow">ВАШИ ИНСТРУМЕНТЫ</p><h2>От видео к знаниям</h2></div>
+        <span class="section-note">Все важное — в одном месте</span>
+    </div>
+    <div class="feature-grid">
+        <a class="feature-card" href="/library">
+            <span class="feature-icon icon-purple">▤</span><span class="feature-number">01</span>
+            <h3>Библиотека лекций</h3><p>Храните видео и быстро возвращайтесь к нужным материалам.</p><span class="feature-link">Открыть библиотеку <b>→</b></span>
+        </a>
+        <a class="feature-card" href="/search">
+            <span class="feature-icon icon-blue">⌕</span><span class="feature-number">02</span>
+            <h3>Поиск по смыслу</h3><p>Найдите объяснение даже тогда, когда не помните точные слова.</p><span class="feature-link">Найти фрагмент <b>→</b></span>
+        </a>
+        <a class="feature-card" href="/upload">
+            <span class="feature-icon icon-amber">✦</span><span class="feature-number">03</span>
+            <h3>Умная обработка</h3><p>Транскрипция, таймкоды, тематические главы и конспект.</p><span class="feature-link">Добавить видео <b>→</b></span>
+        </a>
+    </div>
+</section>
+
+<section class="bottom-callout">
+    <div><span class="callout-mark">L</span><div><strong>Знания не должны теряться в длинных записях.</strong><p>Добавьте лекцию и найдите в ней первую важную мысль.</p></div></div>
+    <a class="btn btn-primary" href="/upload">Начать работу <span>→</span></a>
+</section>

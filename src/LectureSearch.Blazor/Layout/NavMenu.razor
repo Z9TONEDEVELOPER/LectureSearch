@@ -1,49 +1,23 @@
-﻿<div class="top-row ps-3 navbar navbar-dark">
-    <div class="container-fluid">
-        <a class="navbar-brand" href="">LectureSearch.Blazor</a>
-        <button title="Navigation menu" class="navbar-toggler" @onclick="ToggleNavMenu">
-            <span class="navbar-toggler-icon"></span>
-        </button>
-    </div>
+<div class="brand-row">
+    <a class="brand" href="/" aria-label="LectureSearch — главная">
+        <span class="brand-mark">L</span>
+        <span>Lecture<span class="brand-light">Search</span><small>VIDEO KNOWLEDGE BASE</small></span>
+    </a>
 </div>
 
-<div class="@NavMenuCssClass nav-scrollable" @onclick="ToggleNavMenu">
-    <nav class="nav flex-column">
-        <div class="nav-item px-3">
-            <NavLink class="nav-link" href="" Match="NavLinkMatch.All">
-                <span class="bi bi-house-door-fill-nav-menu" aria-hidden="true"></span> Главная
-            </NavLink>
-        </div>
-        <div class="nav-item px-3">
-            <NavLink class="nav-link" href="library">
-                <span class="bi bi-list-nested-nav-menu" aria-hidden="true"></span> Библиотека
-            </NavLink>
-        </div>
-        <div class="nav-item px-3">
-            <NavLink class="nav-link" href="upload">
-                <span class="bi bi-plus-square-fill-nav-menu" aria-hidden="true"></span> Загрузить
-            </NavLink>
-        </div>
-        <div class="nav-item px-3">
-            <NavLink class="nav-link" href="search">
-                <span class="bi bi-search-nav-menu" aria-hidden="true"></span> Поиск
-            </NavLink>
-        </div>
-        <div class="nav-item px-3">
-            <NavLink class="nav-link" href="login">
-                <span class="bi bi-person-fill-nav-menu" aria-hidden="true"></span> Вход
-            </NavLink>
-        </div>
-    </nav>
+<nav class="side-nav" aria-label="Главная навигация">
+    <p class="nav-caption">РАБОЧИЙ СТОЛ</p>
+    <NavLink class="nav-link" href="/" Match="NavLinkMatch.All"><span class="nav-glyph">⌂</span>Обзор</NavLink>
+    <NavLink class="nav-link" href="/library"><span class="nav-glyph">▤</span>Библиотека</NavLink>
+    <NavLink class="nav-link" href="/search"><span class="nav-glyph">⌕</span>Семантический поиск</NavLink>
+    <p class="nav-caption nav-caption-spaced">УПРАВЛЕНИЕ</p>
+    <NavLink class="nav-link" href="/upload"><span class="nav-glyph">＋</span>Добавить видео</NavLink>
+    <NavLink class="nav-link" href="/account"><span class="nav-glyph">◉</span>Аккаунт</NavLink>
+</nav>
+
+<div class="sidebar-tip">
+    <span class="tip-icon">✦</span>
+    <strong>Найдите нужную мысль</strong>
+    <p>Ищите по смыслу, а не только по точным словам.</p>
+    <NavLink href="/search">Попробовать поиск <span>→</span></NavLink>
 </div>
-
-@code {
-    private bool collapseNavMenu = true;
-
-    private string? NavMenuCssClass => collapseNavMenu ? "collapse" : null;
-
-    private void ToggleNavMenu()
-    {
-        collapseNavMenu = !collapseNavMenu;
-    }
-}

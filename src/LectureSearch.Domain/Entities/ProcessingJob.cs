@@ -20,9 +20,16 @@ public sealed class ProcessingJob
     private ProcessingJob() { }
 
     public ProcessingJob(Guid videoId, int maxAttempts = 3)
+        : this(videoId, "FullPipeline", maxAttempts)
+    {
+    }
+
+    public ProcessingJob(Guid videoId, string jobType, int maxAttempts = 3)
     {
         if (videoId == Guid.Empty) throw new ArgumentException("Video is required", nameof(videoId));
+        if (string.IsNullOrWhiteSpace(jobType)) throw new ArgumentException("Job type is required", nameof(jobType));
         VideoId = videoId;
+        JobType = jobType.Trim();
         MaxAttempts = Math.Clamp(maxAttempts, 1, 10);
     }
 

@@ -1,3 +1,6 @@
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json.Serialization;
 using LectureSearch.Domain.Enums;
 
 namespace LectureSearch.Domain.Entities;
@@ -14,6 +17,7 @@ public sealed class Video
     public long FileSizeBytes { get; private set; }
     public decimal? DurationSeconds { get; private set; }
     public string SourceType { get; private set; } = "Upload";
+    [JsonIgnore]
     public string? SourceUrl { get; private set; }
     public VideoStatus Status { get; private set; } = VideoStatus.Uploaded;
     public string? ErrorMessage { get; private set; }
@@ -45,6 +49,41 @@ public sealed class Video
         MimeType = mimeType;
         FileSizeBytes = fileSizeBytes;
         Checksum = checksum;
+    }
+
+    public Video(Guid ownerId, string sourceUrl, string? title, string? description)
+    {
+        if (ownerId == Guid.Empty) throw new ArgumentException("Owner is required", nameof(ownerId));
+        if (!VideoSourceUrlPolicy.TryParse(sourceUrl, out var uri))
+            throw new ArgumentException("Unsupported video source URL", nameof(sourceUrl));
+
+        Id = Guid.NewGuid();
+        OwnerId = ownerId;
+        Title = string.IsNullOrWhiteSpace(title) ? $"Видео с {uri!.Host}" : title.Trim();
+        if (Title.Length > 300) throw new ArgumentException("Title is too long", nameof(title));
+        Description = string.IsNullOrWhiteSpace(description) ? null : description.Trim();
+        OriginalFileName = $"source-{Id:N}.mp4";
+        StorageKey = $"pending-{Id:N}.mp4";
+        MimeType = "video/mp4";
+        FileSizeBytes = 1;
+        SourceType = "Url";
+        var normalizedUrl = uri!.AbsoluteUri;
+        SourceUrl = normalizedUrl;
+        Checksum = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(normalizedUrl))).ToLowerInvariant();
+    }
+
+    public void SetDownloadedMedia(string originalFileName, string storageKey, string mimeType, long fileSizeBytes, string checksum)
+    {
+        if (string.IsNullOrWhiteSpace(originalFileName)) throw new ArgumentException("File name is required", nameof(originalFileName));
+        if (string.IsNullOrWhiteSpace(storageKey)) throw new ArgumentException("Storage key is required", nameof(storageKey));
+        if (string.IsNullOrWhiteSpace(mimeType)) throw new ArgumentException("MIME type is required", nameof(mimeType));
+        if (fileSizeBytes <= 0) throw new ArgumentOutOfRangeException(nameof(fileSizeBytes));
+        OriginalFileName = Path.GetFileName(originalFileName);
+        StorageKey = storageKey;
+        MimeType = mimeType;
+        FileSizeBytes = fileSizeBytes;
+        Checksum = checksum;
+        Touch();
     }
 
     public void Queue() { Status = VideoStatus.Queued; ErrorMessage = null; Touch(); }

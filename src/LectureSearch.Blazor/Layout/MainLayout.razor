@@ -1,16 +1,93 @@
-﻿@inherits LayoutComponentBase
-<div class="page">
-    <div class="sidebar">
+@inherits LayoutComponentBase
+@inject LectureSearch.Blazor.Services.LectureSearchApi Api
+@inject NavigationManager Navigation
+@inject ILogger<MainLayout> Logger
+
+<div class="app-shell">
+    <aside class="sidebar">
         <NavMenu />
-    </div>
-
-    <main>
-        <div class="top-row px-4">
-            <a href="https://learn.microsoft.com/aspnet/core/" target="_blank">About</a>
+        <div class="sidebar-footer">
+            <span class="status-dot"></span>
+            <span>Рабочее пространство готово</span>
         </div>
+    </aside>
 
-        <article class="content px-4">
+    <main class="main-area">
+        <header class="topbar">
+            <div class="topbar-caption">
+                <span class="status-dot"></span>
+                <span>Ваши знания — в поиске</span>
+            </div>
+            <div class="topbar-actions">
+                @if (_signedIn)
+                {
+                    <div class="account-menu">
+                        <button class="account-menu-trigger" type="button" aria-expanded="@_accountMenuOpen" @onclick="() => _accountMenuOpen = !_accountMenuOpen">
+                            <span class="account-avatar">@(AccountInitial)</span>
+                            <span class="account-menu-label">Аккаунт</span>
+                            <span aria-hidden="true">⌄</span>
+                        </button>
+                        @if (_accountMenuOpen)
+                        {
+                            <div class="account-menu-popover">
+                                <a href="/account" @onclick="() => _accountMenuOpen = false">Мой аккаунт и статистика</a>
+                                <button type="button" @onclick="SignOutAsync">Выйти</button>
+                            </div>
+                        }
+                    </div>
+                }
+                else { <a class="btn btn-outline-secondary btn-sm" href="/login">Войти</a> }
+                <a class="btn btn-primary btn-sm" href="/upload"><span class="button-plus">+</span> Добавить лекцию</a>
+            </div>
+        </header>
+        <article class="content">
             @Body
         </article>
+        <footer class="app-footer">LectureSearch <span>·</span> Поиск знаний в видео</footer>
     </main>
 </div>
+
+@code {
+    private bool _signedIn;
+    private bool _accountMenuOpen;
+    private string AccountInitial => string.IsNullOrWhiteSpace(Api.AccessToken) ? "?" : "L";
+
+    protected override void OnInitialized()
+    {
+        Api.AuthenticationChanged += HandleAuthenticationChanged;
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender) return;
+        await Api.RestoreSessionAsync();
+        _signedIn = Api.IsAuthenticated;
+        StateHasChanged();
+    }
+
+    private void HandleAuthenticationChanged()
+    {
+        _ = InvokeAsync(() =>
+        {
+            _signedIn = Api.IsAuthenticated;
+            if (!_signedIn) _accountMenuOpen = false;
+            StateHasChanged();
+        });
+    }
+
+    private async Task SignOutAsync()
+    {
+        try
+        {
+            await Api.LogoutAsync();
+        }
+        catch (Exception ex)
+        {
+            Logger.LogWarning(ex, "Server logout failed; local session was cleared");
+        }
+        finally
+        {
+            Navigation.NavigateTo("/login");
+        }
+    }
+}

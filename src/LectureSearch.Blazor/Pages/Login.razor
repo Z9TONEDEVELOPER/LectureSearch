@@ -1,39 +1,120 @@
 @page "/login"
 @using LectureSearch.Blazor.Services
+@using System.ComponentModel.DataAnnotations
 @using System.Text.Json
 @inject LectureSearchApi Api
+@inject NavigationManager Navigation
+@inject ILogger<Login> Logger
 
-<PageTitle>Вход</PageTitle>
-<h1>Вход в систему</h1>
+<PageTitle>Аккаунт — LectureSearch</PageTitle>
 
-<EditForm Model="_model" OnValidSubmit="Submit">
-    <div class="mb-3"><label class="form-label">Email</label><InputText class="form-control" @bind-Value="_model.Email" /></div>
-    <div class="mb-3"><label class="form-label">Пароль</label><InputText type="password" class="form-control" @bind-Value="_model.Password" /></div>
-    <button class="btn btn-primary" type="submit">Войти</button>
-    <button class="btn btn-outline-secondary ms-2" type="button" @onclick="Register">Регистрация</button>
-</EditForm>
-<p class="mt-3">@_message</p>
+<section class="auth-shell">
+    <aside class="auth-aside">
+        <a class="brand" href="/"><span class="brand-mark">L</span><span>Lecture<span class="brand-light">Search</span><small>VIDEO KNOWLEDGE BASE</small></span></a>
+        <h2>Ваши лекции.<br />Ваши знания.</h2>
+        <p>Войдите, чтобы управлять библиотекой, искать по транскриптам и продолжать обучение с нужного момента.</p>
+    </aside>
+    <div class="auth-form">
+        <p class="eyebrow">РАБОЧЕЕ ПРОСТРАНСТВО</p>
+        <h1>С возвращением</h1>
+        <p>Войдите или создайте аккаунт, чтобы продолжить.</p>
+        <EditForm Model="_model" OnValidSubmit="() => AuthenticateAsync(false)">
+            <DataAnnotationsValidator />
+            <div class="form-stack">
+                <div>
+                    <label class="form-label" for="email">Email</label>
+                    <InputText id="email" class="form-control" type="email" autocomplete="email" @bind-Value="_model.Email" placeholder="name@example.com" />
+                    <ValidationMessage For="@(() => _model.Email)" />
+                </div>
+                <div>
+                    <label class="form-label" for="password">Пароль</label>
+                    <InputText id="password" class="form-control" type="password" autocomplete="current-password" @bind-Value="_model.Password" placeholder="Не менее 8 символов" />
+                    <ValidationMessage For="@(() => _model.Password)" />
+                </div>
+                <div class="auth-actions">
+                    <button class="btn btn-primary" type="submit" disabled="@_busy">@(_busy ? "Подождите…" : "Войти")</button>
+                    <button class="btn btn-outline-secondary" type="button" disabled="@_busy" @onclick="() => AuthenticateAsync(true)">Создать аккаунт</button>
+                </div>
+            </div>
+        </EditForm>
+        @if (!string.IsNullOrWhiteSpace(_message)) { <div class="auth-message" role="status">@_message</div> }
+    </div>
+</section>
 
 @code {
-    private LoginModel _model = new();
+    private readonly LoginModel _model = new();
     private string _message = "";
+    private bool _busy;
 
-    private async Task Submit() => await Handle(await Api.LoginAsync(_model.Email, _model.Password));
-    private async Task Register() => await Handle(await Api.RegisterAsync(_model.Email, _model.Password));
-
-    private async Task Handle(HttpResponseMessage response)
+    private async Task AuthenticateAsync(bool register)
     {
-        var text = await response.Content.ReadAsStringAsync();
-        if (!response.IsSuccessStatusCode) { _message = text; return; }
-        using var json = JsonDocument.Parse(text);
-        var token = json.RootElement.GetProperty("accessToken").GetString();
-        if (token is not null) Api.SetToken(token);
-        _message = "Успешно авторизовано";
+        _busy = true;
+        _message = "";
+        try
+        {
+            using var response = register
+                ? await Api.RegisterAsync(_model.Email, _model.Password)
+                : await Api.LoginAsync(_model.Email, _model.Password);
+            var body = await response.Content.ReadAsStringAsync();
+            if (!response.IsSuccessStatusCode)
+            {
+                _message = ExtractError(body) ?? (register ? "Не удалось создать аккаунт." : "Неверный email или пароль.");
+                return;
+            }
+
+            using var json = JsonDocument.Parse(body);
+            var root = json.RootElement;
+            var token = root.GetProperty("accessToken").GetString();
+            var refreshToken = root.GetProperty("refreshToken").GetString();
+            if (string.IsNullOrWhiteSpace(token) || string.IsNullOrWhiteSpace(refreshToken))
+            {
+                _message = "Сервис авторизации не вернул данные сессии.";
+                return;
+            }
+            await Api.SetTokensAsync(token, refreshToken, root.GetProperty("accessTokenExpiresAt").GetDateTimeOffset());
+            Navigation.NavigateTo("/library");
+        }
+        catch (HttpRequestException ex)
+        {
+            Logger.LogError(ex, "Authentication request failed");
+            _message = "Не удалось подключиться к сервису авторизации.";
+        }
+        catch (JsonException ex)
+        {
+            Logger.LogError(ex, "Authentication response could not be parsed");
+            _message = "Сервис авторизации вернул некорректный ответ.";
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private static string? ExtractError(string body)
+    {
+        try
+        {
+            using var json = JsonDocument.Parse(body);
+            var root = json.RootElement;
+            if (root.TryGetProperty("detail", out var detail)) return detail.GetString();
+            if (root.TryGetProperty("title", out var title)) return title.GetString();
+            if (root.TryGetProperty("errors", out var errors))
+                return string.Join(" ", errors.EnumerateObject().SelectMany(x => x.Value.EnumerateArray())
+                    .Select(x => x.GetString()).Where(x => !string.IsNullOrWhiteSpace(x)));
+        }
+        catch (JsonException) { }
+        return null;
     }
 
     private sealed class LoginModel
     {
+        [Required(ErrorMessage = "Укажите email.")]
+        [EmailAddress(ErrorMessage = "Введите корректный email.")]
         public string Email { get; set; } = "";
+
+        [Required(ErrorMessage = "Введите пароль.")]
+        [MinLength(8, ErrorMessage = "Пароль должен содержать не менее 8 символов.")]
+        [RegularExpression(".*\\d.*", ErrorMessage = "Пароль должен содержать хотя бы одну цифру.")]
         public string Password { get; set; } = "";
     }
 }

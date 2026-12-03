@@ -1,26 +1,123 @@
 @page "/search"
 @using LectureSearch.Blazor.Services
+@using System.Text.Json
 @inject LectureSearchApi Api
+@inject ILogger<Search> Logger
 
-<PageTitle>Поиск</PageTitle>
-<h1>Семантический поиск</h1>
-<div class="input-group mb-3"><input class="form-control" @bind="_query" placeholder="Например: нормализация реляционной базы данных" /><button class="btn btn-primary" @onclick="RunSearch">Найти</button></div>
-@if (!string.IsNullOrWhiteSpace(_error)) { <div class="alert alert-danger">@_error</div> }
-<pre class="bg-light p-3">@_result</pre>
+<PageTitle>Семантический поиск</PageTitle>
+
+<section class="search-hero">
+    <p class="eyebrow">ВАША БАЗА ЗНАНИЙ</p>
+    <h1>Что хотите найти?</h1>
+    <p>Опишите идею своими словами — найдем подходящий момент в лекциях.</p>
+</section>
+
+<div class="search-box">
+    <input class="form-control" @bind="_query" @onkeydown="HandleKeyDown"
+           aria-label="Поисковый запрос" placeholder="Например: как работает обратное распространение ошибки" />
+    <select class="form-select" @bind="_mode" aria-label="Тип поиска">
+        <option value="hybrid">Гибридный поиск</option>
+        <option value="semantic">По смыслу</option>
+        <option value="fulltext">Точные слова</option>
+    </select>
+    <button class="btn btn-primary" disabled="@_searching || string.IsNullOrWhiteSpace(_query)" @onclick="RunSearch">
+        @if (_searching) { <span class="spinner-border spinner-border-sm me-2" aria-hidden="true"></span> }
+        Найти <span>→</span>
+    </button>
+</div>
+@if (!_searched)
+{
+    <div class="search-prompt"><span>Попробуйте:</span>
+        <button @onclick='() => SearchExampleAsync("градиентный спуск")'>градиентный спуск</button>
+        <button @onclick='() => SearchExampleAsync("нейронные сети")'>нейронные сети</button>
+        <button @onclick='() => SearchExampleAsync("реляционные базы данных")'>реляционные базы данных</button>
+    </div>
+}
+@if (!string.IsNullOrWhiteSpace(_error)) { <div class="alert alert-danger" role="alert">@_error</div> }
+@if (_searching) { <div class="loading-panel"><span class="spinner-border spinner-border-sm" role="status"></span> Ищем по транскриптам лекций…</div> }
+else if (_searched && _results.Count == 0)
+{
+    <div class="empty-state"><span class="empty-icon">⌕</span><h2>Пока нет совпадений</h2><p>Попробуйте переформулировать запрос или добавить новые лекции.</p></div>
+}
+else if (_results.Count > 0)
+{
+    <div class="search-results-heading"><strong>Результаты поиска</strong><span>Найдено: @_results.Count</span></div>
+    @foreach (var result in _results)
+    {
+        <article class="search-result-card">
+            <span class="result-time">@FormatTime(result.StartSeconds)</span>
+            <div class="result-content">
+                <h2>@result.VideoTitle</h2>
+                <p>@result.Text</p>
+                <a href="@($"/lectures/{result.VideoId}?t={result.StartSeconds}")">Перейти к фрагменту <span>↗</span></a>
+            </div>
+        </article>
+    }
+}
 
 @code {
     private string _query = "";
-    private string _result = "";
+    private string _mode = "hybrid";
     private string _error = "";
+    private bool _searching;
+    private bool _searched;
+    private List<SearchResultView> _results = [];
 
     private async Task RunSearch()
     {
+        if (string.IsNullOrWhiteSpace(_query)) return;
+        _searching = true;
+        _error = "";
         try
         {
-            var response = await Api.PostAsync("api/v1/search", new { query = _query, videoIds = Array.Empty<Guid>(), courseId = (Guid?)null, limit = 10, mode = "hybrid" });
-            _result = await response.Content.ReadAsStringAsync();
-            _error = "";
+            using var response = await Api.PostAsync("api/v1/search",
+                new { query = _query.Trim(), videoIds = Array.Empty<Guid>(), courseId = (Guid?)null, limit = 10, mode = _mode });
+            if (!response.IsSuccessStatusCode)
+            {
+                _results.Clear();
+                _error = response.StatusCode == System.Net.HttpStatusCode.Unauthorized
+                    ? "Войдите в систему, чтобы искать по своей библиотеке."
+                    : "Не удалось выполнить поиск. Попробуйте ещё раз.";
+                _searched = true;
+                return;
+            }
+
+            using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+            _results = document.RootElement.GetProperty("results").EnumerateArray()
+                .Select(x => new SearchResultView(
+                    x.GetProperty("videoId").GetGuid(),
+                    x.GetProperty("videoTitle").GetString() ?? "",
+                    x.GetProperty("text").GetString() ?? "",
+                    x.GetProperty("startSeconds").GetDecimal()))
+                .ToList();
+            _searched = true;
         }
-        catch (Exception ex) { _error = ex.Message; }
+        catch (HttpRequestException ex)
+        {
+            Logger.LogError(ex, "Search request failed");
+            _error = "Не удалось подключиться к сервису поиска.";
+        }
+        catch (JsonException ex)
+        {
+            Logger.LogError(ex, "Search response could not be parsed");
+            _error = "Сервис поиска вернул некорректный ответ.";
+        }
+        finally { _searching = false; }
     }
+
+    private async Task SearchExampleAsync(string example)
+    {
+        _query = example;
+        await RunSearch();
+    }
+
+    private Task HandleKeyDown(KeyboardEventArgs args) => args.Key == "Enter" ? RunSearch() : Task.CompletedTask;
+
+    private static string FormatTime(decimal seconds)
+    {
+        var time = TimeSpan.FromSeconds((double)seconds);
+        return time.TotalHours >= 1 ? time.ToString(@"h\:mm\:ss") : time.ToString(@"m\:ss");
+    }
+
+    private sealed record SearchResultView(Guid VideoId, string VideoTitle, string Text, decimal StartSeconds);
 }
