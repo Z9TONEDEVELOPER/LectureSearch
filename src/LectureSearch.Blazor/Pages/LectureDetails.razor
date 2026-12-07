@@ -15,11 +15,7 @@
 <div class="lecture-details">
 <div class="row">
     <div class="col-lg-8 mb-3">
-        @if (!string.IsNullOrWhiteSpace(_streamUrl))
-        {
-            <div class="video-frame"><video @ref="_videoElement" controls class="w-100" src="@_streamUrl" @onloadedmetadata="OnVideoLoaded" @onerror="OnVideoError"></video></div>
-        }
-        else if (!_loaded)
+        @if (!_loaded)
         {
             <div class="loading-panel"><span class="spinner-border spinner-border-sm"></span> Загружаем лекцию…</div>
         }
@@ -29,9 +25,47 @@
                 <span class="processing-icon">✦</span>
                 <h2>@(_status is "Failed" or "Cancelled" ? "Не удалось обработать лекцию" : "Лекция готовится")</h2>
                 <p>@(_status is "Failed" or "Cancelled" ? _processingError ?? "Проверьте ссылку или повторите обработку из библиотеки." : "Как только транскрипция будет готова, здесь появятся видео, главы и поиск по тексту.")</p>
+                @if (_status is not ("Failed" or "Cancelled"))
+                {
+                    <div class="processing-progress" role="status" aria-live="polite">
+                        <div class="processing-progress-label">
+                            <span>@(_currentStep is null ? StatusLabel(_status) : StatusLabel(_currentStep))</span>
+                            <span>@_progressPercent%</span>
+                        </div>
+                        <div class="progress" role="progressbar" aria-label="Прогресс обработки"
+                             aria-valuenow="@_progressPercent" aria-valuemin="0" aria-valuemax="100">
+                            <div class="progress-bar" style="width: @($"{_progressPercent}%")"></div>
+                        </div>
+                    </div>
+                }
                 <button class="btn btn-outline-secondary" @onclick="LoadLectureAsync">Обновить статус</button>
                 @if (_status is "Failed" or "Cancelled") { <a class="btn btn-primary" href="/library">Открыть библиотеку</a> }
             </div>
+        }
+        else if (!string.IsNullOrWhiteSpace(_embedUrl))
+        {
+            <div class="video-frame video-embed-frame">
+                <iframe @ref="_embeddedVideoElement" src="@_embedUrl" title="@_title"
+                        @onload="OnEmbeddedVideoLoaded"
+                        allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+                        allowfullscreen loading="lazy" referrerpolicy="strict-origin-when-cross-origin"></iframe>
+            </div>
+        }
+        else if (!string.IsNullOrWhiteSpace(_streamUrl))
+        {
+            <div class="video-frame"><video @ref="_videoElement" controls class="w-100" src="@_streamUrl" @onloadedmetadata="OnVideoLoaded" @onerror="OnVideoError"></video></div>
+        }
+        else if (!string.IsNullOrWhiteSpace(_sourceUrl))
+        {
+            <div class="empty-state video-source-fallback">
+                <h2>Откройте видео на исходной платформе</h2>
+                <p>Встроенный плеер для этой ссылки недоступен.</p>
+                <a class="btn btn-primary" href="@_sourceUrl" target="_blank" rel="noopener noreferrer">Открыть видео</a>
+            </div>
+        }
+        else if (_status == "Ready" && !_mediaAvailable)
+        {
+            <div class="empty-state"><h2>Исходное видео удалено</h2><p>Транскрипт, оглавление и конспект сохранены.</p></div>
         }
         else
         {
@@ -60,7 +94,7 @@
         </section>
         @if (!string.IsNullOrWhiteSpace(_summary))
         {
-            <section class="details-panel"><h2>Краткий конспект</h2><div class="summary-content">@_summary</div></section>
+            <section class="details-panel"><h2>Краткий конспект</h2><div class="summary-content">@_summaryHtml</div></section>
         }
         else if (_status == "Ready")
         {
@@ -80,18 +114,25 @@
     </div>
 </div>
 <section class="details-panel transcript-panel">
-    <div class="transcript-heading"><div><p class="eyebrow">РАСПОЗНАННАЯ РЕЧЬ</p><h2>Транскрипт</h2></div><span class="panel-count">@_segments.Count фрагм.</span></div>
-    @if (_segments.Count == 0) { <p class="text-muted">Транскрипт появится после завершения распознавания речи.</p> }
-    <div class="transcript-list">
-        @foreach (var segment in _segments)
-        {
-            <button type="button" class="transcript-segment d-block"
-                    data-start-seconds="@segment.StartSeconds" data-end-seconds="@segment.EndSeconds"
-                    @onclick="() => Seek(segment.StartSeconds)">
-                <span class="text-muted">@FormatTime(segment.StartSeconds)</span> @segment.Text
-            </button>
-        }
-    </div>
+    <div class="transcript-heading"><div><p class="eyebrow">РАСПОЗНАННАЯ РЕЧЬ</p><h2>Транскрипт</h2></div><span class="panel-count">@_transcriptTotal фрагм.</span></div>
+    @if (_transcriptTotal == 0) { <p class="text-muted">Транскрипт появится после завершения распознавания речи.</p> }
+    else
+    {
+        <div class="transcript-list">
+            <Virtualize ItemsProvider="LoadTranscriptSegmentsAsync" ItemSize="64" OverscanCount="5" Context="segment">
+                <ItemContent>
+                    <button type="button" class="transcript-segment"
+                            data-start-seconds="@segment.StartSeconds" data-end-seconds="@segment.EndSeconds"
+                            @onclick="() => Seek(segment.StartSeconds)">
+                        <span class="text-muted">@FormatTime(segment.StartSeconds)</span> @segment.Text
+                    </button>
+                </ItemContent>
+                <Placeholder>
+                    <div class="transcript-placeholder" aria-hidden="true"></div>
+                </Placeholder>
+            </Virtualize>
+        </div>
+    }
 </section>
 </div>
 
@@ -100,25 +141,52 @@
     [SupplyParameterFromQuery(Name = "t")] public decimal? StartAtSeconds { get; set; }
 
     private ElementReference _videoElement;
+    private ElementReference _embeddedVideoElement;
+    private string? _attachedVideoUrl;
     private string _title = "Лекция";
     private string _streamUrl = "";
+    private string? _sourceUrl;
+    private string? _embedUrl;
     private string _summary = "";
+    private MarkupString _summaryHtml;
+    private bool _mediaAvailable = true;
     private string? _summaryMessage;
     private string _summaryStatus = "";
     private string _error = "";
     private string _status = "";
     private string? _processingError;
     private bool _loaded;
-    private List<TranscriptSegmentView> _segments = [];
+    private bool _initialEmbeddedSeekApplied;
+    private int _transcriptTotal;
+    private int _progressPercent;
+    private string? _currentStep;
     private List<SectionView> _sections = [];
+    private CancellationTokenSource? _pollCancellation;
+    private Task? _pollTask;
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
-        if (!string.IsNullOrWhiteSpace(_streamUrl))
+        if (!string.IsNullOrWhiteSpace(_streamUrl) && string.IsNullOrWhiteSpace(_embedUrl) &&
+            _attachedVideoUrl != _streamUrl)
+        {
             await JS.InvokeVoidAsync("lecturePlayer.attach", _videoElement);
+            _attachedVideoUrl = _streamUrl;
+        }
     }
 
-    protected override Task OnParametersSetAsync() => LoadLectureAsync();
+    protected override async Task OnParametersSetAsync()
+    {
+        if (_pollCancellation is not null)
+        {
+            await _pollCancellation.CancelAsync();
+            if (_pollTask is not null) await _pollTask;
+            _pollCancellation.Dispose();
+        }
+        _pollCancellation = new CancellationTokenSource();
+        await LoadLectureAsync();
+        if (_status is not ("Ready" or "Failed" or "Cancelled") && string.IsNullOrEmpty(_error))
+            _pollTask = PollProgressAsync(_pollCancellation.Token);
+    }
 
     private async Task LoadLectureAsync()
     {
@@ -127,7 +195,15 @@
         _status = "";
         _loaded = false;
         _streamUrl = "";
-        _segments = [];
+        _attachedVideoUrl = null;
+        _sourceUrl = null;
+        _embedUrl = null;
+        _initialEmbeddedSeekApplied = false;
+        _summaryHtml = default;
+        _mediaAvailable = true;
+        _transcriptTotal = 0;
+        _progressPercent = 0;
+        _currentStep = null;
         _sections = [];
         _summary = "";
         _summaryMessage = null;
@@ -147,62 +223,26 @@
             {
                 _title = videoDocument.RootElement.GetProperty("title").GetString() ?? "Лекция";
                 _status = videoDocument.RootElement.GetProperty("status").GetString() ?? "";
+                _sourceUrl = videoDocument.RootElement.TryGetProperty("sourceUrl", out var sourceUrl)
+                    ? sourceUrl.GetString()
+                    : null;
+                _embedUrl = videoDocument.RootElement.TryGetProperty("embedUrl", out var embedUrl)
+                    ? embedUrl.GetString()
+                    : null;
+                _mediaAvailable = !videoDocument.RootElement.TryGetProperty("mediaAvailable", out var mediaAvailable) ||
+                                  mediaAvailable.GetBoolean();
                 if (videoDocument.RootElement.TryGetProperty("errorMessage", out var errorMessage))
                     _processingError = errorMessage.GetString();
             }
             _loaded = true;
 
             if (_status == "Ready")
+                await LoadReadyContentAsync();
+            else
             {
-                using var streamResponse = await Api.PostAsync($"api/v1/videos/{Id}/stream-token", new { });
-                if (streamResponse.IsSuccessStatusCode)
-                {
-                    using var tokenDocument = JsonDocument.Parse(await streamResponse.Content.ReadAsStringAsync());
-                    var relativeUrl = tokenDocument.RootElement.GetProperty("url").GetString();
-                    if (!string.IsNullOrWhiteSpace(relativeUrl))
-                        _streamUrl = new Uri(Api.BaseAddress, relativeUrl).ToString();
-                }
-
-                using var transcriptResponse = await Api.GetResponseAsync($"api/v1/videos/{Id}/transcript");
-                if (transcriptResponse.IsSuccessStatusCode)
-                {
-                    using var transcriptDocument = JsonDocument.Parse(await transcriptResponse.Content.ReadAsStringAsync());
-                    if (transcriptDocument.RootElement.TryGetProperty("segments", out var segments))
-                        _segments = segments.EnumerateArray().Select(x => new TranscriptSegmentView(
-                            x.GetProperty("startSeconds").GetDecimal(),
-                            x.GetProperty("endSeconds").GetDecimal(),
-                            x.GetProperty("text").GetString() ?? "")).ToList();
-                }
-
-                using var outlineResponse = await Api.GetResponseAsync($"api/v1/videos/{Id}/outline");
-                if (outlineResponse.IsSuccessStatusCode)
-                {
-                    using var outlineDocument = JsonDocument.Parse(await outlineResponse.Content.ReadAsStringAsync());
-                    if (outlineDocument.RootElement.TryGetProperty("sections", out var sections))
-                        _sections = sections.EnumerateArray().Select(x => new SectionView(
-                            x.GetProperty("startSeconds").GetDecimal(),
-                            x.GetProperty("title").GetString() ?? "")).ToList();
-                }
-
-                using var summaryResponse = await Api.GetResponseAsync($"api/v1/videos/{Id}/summary");
-                if (summaryResponse.IsSuccessStatusCode)
-                {
-                    if (summaryResponse.StatusCode == System.Net.HttpStatusCode.NoContent)
-                    {
-                        _summaryStatus = "Unavailable";
-                    }
-                    else
-                    {
-                        using var summaryDocument = JsonDocument.Parse(await summaryResponse.Content.ReadAsStringAsync());
-                        var summary = summaryDocument.RootElement;
-                        _summary = summary.TryGetProperty("content", out var content) ? content.GetString() ?? "" : "";
-                        _summaryStatus = summary.TryGetProperty("status", out var status) ? status.GetString() ?? "" : "";
-                        if (_summaryStatus == "Unavailable")
-                            _summaryMessage = "AI-конспект не удалось создать. Проверьте настройки провайдера или повторите попытку.";
-                    }
-                }
-                else
-                    _summaryMessage = "Не удалось получить состояние конспекта.";
+                await LoadProgressAsync();
+                if (_status == "Ready")
+                    await LoadReadyContentAsync();
             }
         }
         catch (Exception ex)
@@ -210,6 +250,121 @@
             Logger.LogError(ex, "Failed to load lecture {VideoId}", Id);
             _error = "Не удалось загрузить содержимое лекции.";
         }
+    }
+
+    private async Task LoadReadyContentAsync()
+    {
+        await Api.RestoreSessionAsync();
+        Task<HttpResponseMessage>? streamTask = _mediaAvailable
+            ? Api.PostAsync($"api/v1/videos/{Id}/stream-token", new { })
+            : null;
+        var transcriptTask = Api.GetResponseAsync($"api/v1/videos/{Id}/transcript/segments?offset=0&limit=1");
+        var outlineTask = Api.GetResponseAsync($"api/v1/videos/{Id}/outline");
+        var summaryTask = Api.GetResponseAsync($"api/v1/videos/{Id}/summary");
+        var requests = new List<Task> { transcriptTask, outlineTask, summaryTask };
+        if (streamTask is not null) requests.Add(streamTask);
+        await Task.WhenAll(requests);
+
+        using var streamResponse = streamTask is null ? null : await streamTask;
+        if (streamResponse?.IsSuccessStatusCode == true)
+        {
+            using var tokenDocument = JsonDocument.Parse(await streamResponse.Content.ReadAsStringAsync());
+            var relativeUrl = tokenDocument.RootElement.GetProperty("url").GetString();
+            if (!string.IsNullOrWhiteSpace(relativeUrl))
+                _streamUrl = new Uri(Api.BaseAddress, relativeUrl).ToString();
+        }
+
+        using var transcriptResponse = await transcriptTask;
+        if (transcriptResponse.IsSuccessStatusCode)
+        {
+            using var transcriptDocument = JsonDocument.Parse(await transcriptResponse.Content.ReadAsStringAsync());
+            _transcriptTotal = transcriptDocument.RootElement.GetProperty("total").GetInt32();
+        }
+
+        using var outlineResponse = await outlineTask;
+        if (outlineResponse.IsSuccessStatusCode)
+        {
+            using var outlineDocument = JsonDocument.Parse(await outlineResponse.Content.ReadAsStringAsync());
+            if (outlineDocument.RootElement.TryGetProperty("sections", out var sections))
+                _sections = sections.EnumerateArray().Select(x => new SectionView(
+                    x.GetProperty("startSeconds").GetDecimal(),
+                    x.GetProperty("title").GetString() ?? "")).ToList();
+        }
+
+        using var summaryResponse = await summaryTask;
+        if (summaryResponse.IsSuccessStatusCode)
+        {
+            if (summaryResponse.StatusCode == System.Net.HttpStatusCode.NoContent)
+            {
+                _summaryStatus = "Unavailable";
+            }
+            else
+            {
+                using var summaryDocument = JsonDocument.Parse(await summaryResponse.Content.ReadAsStringAsync());
+                var summary = summaryDocument.RootElement;
+                _summary = summary.TryGetProperty("content", out var content) ? content.GetString() ?? "" : "";
+                _summaryHtml = (MarkupString)SafeMarkdownRenderer.ToHtml(_summary);
+                _summaryStatus = summary.TryGetProperty("status", out var status) ? status.GetString() ?? "" : "";
+                if (_summaryStatus == "Unavailable")
+                    _summaryMessage = "AI-конспект не удалось создать. Проверьте настройки провайдера или повторите попытку.";
+            }
+        }
+        else
+            _summaryMessage = "Не удалось получить состояние конспекта.";
+    }
+
+    private async ValueTask<ItemsProviderResult<TranscriptSegmentView>> LoadTranscriptSegmentsAsync(
+        ItemsProviderRequest request)
+    {
+        using var response = await Api.GetResponseAsync(
+            $"api/v1/videos/{Id}/transcript/segments?offset={request.StartIndex}&limit={request.Count}",
+            request.CancellationToken);
+        response.EnsureSuccessStatusCode();
+        using var document = JsonDocument.Parse(
+            await response.Content.ReadAsStringAsync(request.CancellationToken));
+        var root = document.RootElement;
+        var items = root.GetProperty("items").EnumerateArray().Select(x => new TranscriptSegmentView(
+            x.GetProperty("startSeconds").GetDecimal(),
+            x.GetProperty("endSeconds").GetDecimal(),
+            x.GetProperty("text").GetString() ?? "")).ToList();
+        return new ItemsProviderResult<TranscriptSegmentView>(items, root.GetProperty("total").GetInt32());
+    }
+
+    private async Task PollProgressAsync(CancellationToken ct)
+    {
+        try
+        {
+            while (!ct.IsCancellationRequested)
+            {
+                await Task.Delay(TimeSpan.FromSeconds(2), ct);
+                await LoadProgressAsync(ct);
+                await InvokeAsync(StateHasChanged);
+                if (_status == "Ready")
+                {
+                    await InvokeAsync(LoadLectureAsync);
+                    return;
+                }
+                if (_status is "Failed" or "Cancelled") return;
+            }
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
+        catch (Exception ex)
+        {
+            Logger.LogWarning(ex, "Unable to refresh processing progress for video {VideoId}", Id);
+        }
+    }
+
+    private async Task LoadProgressAsync(CancellationToken ct = default)
+    {
+        using var response = await Api.GetResponseAsync($"api/v1/videos/{Id}/status", ct);
+        if (!response.IsSuccessStatusCode) return;
+        using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync(ct));
+        var root = document.RootElement;
+        _status = root.GetProperty("status").GetString() ?? _status;
+        if (root.TryGetProperty("errorMessage", out var error)) _processingError = error.GetString();
+        if (!root.TryGetProperty("job", out var job) || job.ValueKind != JsonValueKind.Object) return;
+        if (job.TryGetProperty("progress", out var progress)) _progressPercent = progress.GetInt32();
+        if (job.TryGetProperty("currentStep", out var currentStep)) _currentStep = currentStep.GetString();
     }
 
     private async Task RequestSummaryGenerationAsync()
@@ -244,7 +399,16 @@
             await JS.InvokeVoidAsync("lecturePlayer.seek", _videoElement, (double)StartAtSeconds.Value);
     }
 
-    private Task Seek(decimal seconds) => JS.InvokeVoidAsync("lecturePlayer.seek", _videoElement, (double)seconds).AsTask();
+    private async Task OnEmbeddedVideoLoaded()
+    {
+        if (_initialEmbeddedSeekApplied || StartAtSeconds is not > 0) return;
+        _initialEmbeddedSeekApplied = true;
+        await JS.InvokeVoidAsync("lecturePlayer.seekEmbedded", _embeddedVideoElement, (double)StartAtSeconds.Value);
+    }
+
+    private Task Seek(decimal seconds) => !string.IsNullOrWhiteSpace(_embedUrl)
+        ? JS.InvokeVoidAsync("lecturePlayer.seekEmbedded", _embeddedVideoElement, (double)seconds).AsTask()
+        : JS.InvokeVoidAsync("lecturePlayer.seek", _videoElement, (double)seconds).AsTask();
 
     private void OnVideoError() => _error = "Не удалось загрузить или воспроизвести видео.";
 
@@ -272,7 +436,13 @@
 
     public async ValueTask DisposeAsync()
     {
-        if (!string.IsNullOrWhiteSpace(_streamUrl))
+        if (_pollCancellation is not null)
+        {
+            await _pollCancellation.CancelAsync();
+            if (_pollTask is not null) await _pollTask;
+            _pollCancellation.Dispose();
+        }
+        if (!string.IsNullOrWhiteSpace(_attachedVideoUrl))
             await JS.InvokeVoidAsync("lecturePlayer.detach", _videoElement);
     }
 

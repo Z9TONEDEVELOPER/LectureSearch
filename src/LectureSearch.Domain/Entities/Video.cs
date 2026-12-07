@@ -22,6 +22,8 @@ public sealed class Video
     public VideoStatus Status { get; private set; } = VideoStatus.Uploaded;
     public string? ErrorMessage { get; private set; }
     public string? Checksum { get; private set; }
+    public bool DeleteMediaAfterProcessing { get; private set; }
+    public bool MediaAvailable { get; private set; } = true;
     public DateTimeOffset CreatedAt { get; private set; } = DateTimeOffset.UtcNow;
     public DateTimeOffset UpdatedAt { get; private set; } = DateTimeOffset.UtcNow;
 
@@ -67,6 +69,7 @@ public sealed class Video
         MimeType = "video/mp4";
         FileSizeBytes = 1;
         SourceType = "Url";
+        MediaAvailable = false;
         var normalizedUrl = uri!.AbsoluteUri;
         SourceUrl = normalizedUrl;
         Checksum = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(normalizedUrl))).ToLowerInvariant();
@@ -83,9 +86,12 @@ public sealed class Video
         MimeType = mimeType;
         FileSizeBytes = fileSizeBytes;
         Checksum = checksum;
+        MediaAvailable = true;
         Touch();
     }
 
+    public void SetDeleteMediaAfterProcessing(bool delete) { DeleteMediaAfterProcessing = delete; Touch(); }
+    public void MarkMediaDeleted() { MediaAvailable = false; Touch(); }
     public void Queue() { Status = VideoStatus.Queued; ErrorMessage = null; Touch(); }
     public void UpdateStatus(VideoStatus status, string? error = null) { Status = status; ErrorMessage = error; Touch(); }
     public void SetDuration(decimal seconds) { DurationSeconds = seconds >= 0 ? seconds : throw new ArgumentOutOfRangeException(nameof(seconds)); Touch(); }

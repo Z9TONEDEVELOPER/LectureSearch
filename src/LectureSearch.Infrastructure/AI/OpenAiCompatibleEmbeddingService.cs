@@ -27,11 +27,20 @@ public sealed class OpenAiCompatibleEmbeddingService : IEmbeddingService
         response.EnsureSuccessStatusCode();
         var payload = await response.Content.ReadFromJsonAsync<EmbeddingResponse>(cancellationToken: ct)
             ?? throw new InvalidOperationException("Embedding provider returned an empty response");
+        if (payload.Data.Count != texts.Count)
+            throw new InvalidOperationException("Embedding provider returned an unexpected number of embeddings");
+        if (payload.Data.Any(x => x.Embedding.Length != _dimensions))
+            throw new InvalidOperationException("Embedding provider returned an unexpected vector dimension");
         return payload.Data.OrderBy(x => x.Index).Select(x => x.Embedding).ToList();
     }
 
-    public async Task<float[]> GenerateQueryAsync(string text, CancellationToken ct = default) =>
-        (await GenerateAsync([text], ct))[0];
+    public async Task<float[]> GenerateQueryAsync(string text, CancellationToken ct = default)
+    {
+        var embeddings = await GenerateAsync([text], ct);
+        if (embeddings.Count != 1)
+            throw new InvalidOperationException("Embedding provider returned an unexpected number of query embeddings");
+        return embeddings[0];
+    }
 
     private sealed record EmbeddingRequest([property: JsonPropertyName("model")] string Model,
         [property: JsonPropertyName("input")] IReadOnlyList<string> Input);

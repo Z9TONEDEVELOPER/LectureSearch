@@ -8,6 +8,47 @@ namespace LectureSearch.Infrastructure.Tests;
 
 public sealed class LanguageModelProviderTests
 {
+    [Theory]
+    [InlineData("Gemini", "https://generativelanguage.googleapis.com/v1beta/openai")]
+    [InlineData("Qwen", "https://dashscope-intl.aliyuncs.com/compatible-mode/v1")]
+    [InlineData("OpenAI", "https://api.openai.com/v1")]
+    [InlineData("OpenRouter", "https://openrouter.ai/api/v1")]
+    public void User_provider_uses_a_known_https_endpoint(string provider, string expectedEndpoint)
+    {
+        Assert.True(LanguageModelServiceFactory.TryGetUserProviderEndpoint(provider, out var endpoint));
+        Assert.Equal(expectedEndpoint, endpoint);
+    }
+
+    [Fact]
+    public void User_provider_rejects_unknown_endpoints()
+    {
+        Assert.False(LanguageModelServiceFactory.TryGetUserProviderEndpoint("Custom", out var endpoint));
+        Assert.Empty(endpoint);
+    }
+
+    [Fact]
+    public async Task Embedding_provider_returns_vectors_with_configured_dimensions()
+    {
+        var handler = new EmbeddingHandler(768);
+        using var http = new HttpClient(handler);
+        var service = new OpenAiCompatibleEmbeddingService(http, "https://api.test/v1", "test-model", 768);
+
+        var vector = await service.GenerateQueryAsync("test query");
+
+        Assert.Equal(768, vector.Length);
+        Assert.Equal("/v1/embeddings", handler.RequestPath);
+    }
+
+    [Fact]
+    public async Task Embedding_provider_rejects_vectors_with_unexpected_dimensions()
+    {
+        var handler = new EmbeddingHandler(3);
+        using var http = new HttpClient(handler);
+        var service = new OpenAiCompatibleEmbeddingService(http, "https://api.test/v1", "test-model", 768);
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => service.GenerateQueryAsync("test query"));
+    }
+
     [Fact]
     public async Task GigaChat_provider_fetches_and_reuses_oauth_token()
     {
@@ -106,6 +147,26 @@ public sealed class LanguageModelProviderTests
             return Task.FromResult(Requests == 1
                 ? new HttpResponseMessage(HttpStatusCode.ServiceUnavailable)
                 : ChatResponse());
+        }
+    }
+
+    private sealed class EmbeddingHandler(int dimensions) : HttpMessageHandler
+    {
+        public string? RequestPath { get; private set; }
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            RequestPath = request.RequestUri?.AbsolutePath;
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = JsonContent.Create(new
+                {
+                    data = new[]
+                    {
+                        new { index = 0, embedding = Enumerable.Repeat(0.1f, dimensions).ToArray() }
+                    }
+                })
+            });
         }
     }
 

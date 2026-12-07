@@ -61,8 +61,8 @@ public sealed class LectureSearchApi
         return await response.Content.ReadAsStringAsync();
     }
 
-    public Task<HttpResponseMessage> GetResponseAsync(string path) =>
-        SendAuthenticatedAsync(() => new HttpRequestMessage(HttpMethod.Get, path));
+    public Task<HttpResponseMessage> GetResponseAsync(string path, CancellationToken ct = default) =>
+        SendAuthenticatedAsync(() => new HttpRequestMessage(HttpMethod.Get, path), ct);
 
     public Task<HttpResponseMessage> DeleteAsync(string path) =>
         SendAuthenticatedAsync(() => new HttpRequestMessage(HttpMethod.Delete, path));
@@ -74,12 +74,20 @@ public sealed class LectureSearchApi
             return request;
         });
 
+    public Task<HttpResponseMessage> PutAsync<T>(string path, T body) =>
+        SendAuthenticatedAsync(() =>
+        {
+            var request = new HttpRequestMessage(HttpMethod.Put, path) { Content = JsonContent.Create(body) };
+            return request;
+        });
+
     public Task<HttpResponseMessage> UploadAsync(MultipartFormDataContent content) =>
         SendAuthenticatedAsync(() => new HttpRequestMessage(HttpMethod.Post, "api/v1/videos") { Content = content });
 
-    public async Task<HttpResponseMessage> ImportFromUrlAsync(string url, string? title, string? description)
+    public async Task<HttpResponseMessage> ImportFromUrlAsync(
+        string url, string? title, string? description, bool deleteAfterProcessing = false)
     {
-        return await PostAsync("api/v1/videos/import", new { url, title, description });
+        return await PostAsync("api/v1/videos/import", new { url, title, description, deleteAfterProcessing });
     }
 
     public async Task LogoutAsync()
@@ -122,25 +130,26 @@ public sealed class LectureSearchApi
             await RefreshAccessTokenAsync();
     }
 
-    private async Task<HttpResponseMessage> SendAuthenticatedAsync(Func<HttpRequestMessage> createRequest)
+    private async Task<HttpResponseMessage> SendAuthenticatedAsync(
+        Func<HttpRequestMessage> createRequest, CancellationToken ct = default)
     {
         await EnsureTokenAsync();
         using var request = createRequest();
         if (IsAuthenticated)
             request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", AccessToken);
 
-        var response = await _http.SendAsync(request);
+        var response = await _http.SendAsync(request, ct);
         if (response.StatusCode == System.Net.HttpStatusCode.Unauthorized &&
             request.Content is not MultipartFormDataContent &&
             !string.IsNullOrWhiteSpace(_refreshToken))
         {
             response.Dispose();
-            await RefreshAccessTokenAsync();
+            await RefreshAccessTokenAsync(ct);
             if (IsAuthenticated)
             {
                 using var retry = createRequest();
                 retry.Headers.Authorization = new AuthenticationHeaderValue("Bearer", AccessToken);
-                response = await _http.SendAsync(retry);
+                response = await _http.SendAsync(retry, ct);
             }
             else
             {
@@ -153,7 +162,7 @@ public sealed class LectureSearchApi
         return response;
     }
 
-    private async Task RefreshAccessTokenAsync()
+    private async Task RefreshAccessTokenAsync(CancellationToken ct = default)
     {
         if (string.IsNullOrWhiteSpace(_refreshToken))
         {
@@ -161,7 +170,8 @@ public sealed class LectureSearchApi
             return;
         }
 
-        using var response = await _http.PostAsJsonAsync("api/v1/auth/refresh", new { refreshToken = _refreshToken });
+        using var response = await _http.PostAsJsonAsync(
+            "api/v1/auth/refresh", new { refreshToken = _refreshToken }, ct);
         if (response.StatusCode == System.Net.HttpStatusCode.Unauthorized)
         {
             await ClearTokenAsync();

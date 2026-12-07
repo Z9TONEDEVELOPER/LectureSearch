@@ -47,6 +47,11 @@
                 </label>
             }
 
+            <label class="rights-check">
+                <input class="form-check-input" type="checkbox" @bind="_deleteAfterProcessing" />
+                <span>Удалить локальную копию после обработки. Для ссылки останется доступен плеер исходной платформы.</span>
+            </label>
+
             <div>
                 <label class="form-label" for="video-title">Название <span class="text-muted fw-normal">необязательно</span></label>
                 <InputText id="video-title" class="form-control" @bind-Value="_title" placeholder="Например, Введение в машинное обучение" />
@@ -97,6 +102,7 @@
     private string _error = "";
     private bool _useUrl;
     private bool _rightsConfirmed;
+    private bool _deleteAfterProcessing;
     private bool _submitting;
     private bool _authenticationRequired;
     private Guid? _videoId;
@@ -122,7 +128,7 @@
         try
         {
             using var response = _useUrl
-                ? await Api.ImportFromUrlAsync(_url.Trim(), _title, _description)
+                ? await Api.ImportFromUrlAsync(_url.Trim(), _title, _description, _deleteAfterProcessing)
                 : await UploadFileAsync();
             if (!response.IsSuccessStatusCode)
             {
@@ -155,6 +161,7 @@
         using var content = new MultipartFormDataContent();
         content.Add(new StringContent(_title), "title");
         content.Add(new StringContent(_description), "description");
+        content.Add(new StringContent(_deleteAfterProcessing.ToString()), "deleteAfterProcessing");
         await using var stream = _file.OpenReadStream(2_147_483_648);
         content.Add(new StreamContent(stream), "file", _file.Name);
         return await Api.UploadAsync(content);

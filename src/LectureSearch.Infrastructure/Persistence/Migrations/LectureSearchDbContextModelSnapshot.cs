@@ -309,6 +309,34 @@ namespace LectureSearch.Infrastructure.Persistence.Migrations
                     b.ToTable("TranscriptSegments", (string)null);
                 });
 
+            modelBuilder.Entity("LectureSearch.Domain.Entities.UserLanguageModelSettings", b =>
+                {
+                    b.Property<Guid>("OwnerId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Model")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<string>("ProtectedApiKey")
+                        .IsRequired()
+                        .HasMaxLength(6000)
+                        .HasColumnType("character varying(6000)");
+
+                    b.Property<string>("Provider")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("OwnerId");
+
+                    b.ToTable("UserLanguageModelSettings", (string)null);
+                });
+
             modelBuilder.Entity("LectureSearch.Domain.Entities.Video", b =>
                 {
                     b.Property<Guid>("Id")
@@ -321,6 +349,9 @@ namespace LectureSearch.Infrastructure.Persistence.Migrations
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<bool>("DeleteMediaAfterProcessing")
+                        .HasColumnType("boolean");
+
                     b.Property<string>("Description")
                         .HasColumnType("text");
 
@@ -332,6 +363,11 @@ namespace LectureSearch.Infrastructure.Persistence.Migrations
 
                     b.Property<long>("FileSizeBytes")
                         .HasColumnType("bigint");
+
+                    b.Property<bool>("MediaAvailable")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(true);
 
                     b.Property<string>("MimeType")
                         .IsRequired()
@@ -623,6 +659,15 @@ namespace LectureSearch.Infrastructure.Persistence.Migrations
                     b.HasOne("LectureSearch.Domain.Entities.Transcript", null)
                         .WithMany("Segments")
                         .HasForeignKey("TranscriptId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("LectureSearch.Domain.Entities.UserLanguageModelSettings", b =>
+                {
+                    b.HasOne("LectureSearch.Infrastructure.Persistence.ApplicationUser", null)
+                        .WithOne()
+                        .HasForeignKey("LectureSearch.Domain.Entities.UserLanguageModelSettings", "OwnerId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
                 });

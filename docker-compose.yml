@@ -24,11 +24,15 @@ services:
       ConnectionStrings__DefaultConnection: Host=postgres;Database=lecture_search;Username=lecture_search;Password=lecture_search
       Jwt__Key: ${JWT_KEY:?Set JWT_KEY in your .env file}
       Storage__LocalPath: /data/videos
+      DataProtection__KeysPath: /data/protection-keys
+      LLM__Provider: ${LLM__Provider:-OpenAICompatible}
+      LLM__Endpoint: ${LLM__Endpoint:-}
       Embedding__Endpoint: ${Embedding__Endpoint:-}
       Embedding__Model: ${Embedding__Model:-nomic-embed-text}
       Embedding__Dimensions: ${Embedding__Dimensions:-768}
     volumes:
       - video_data:/data/videos
+      - data_protection_keys:/data/protection-keys
     depends_on:
       postgres:
         condition: service_healthy
@@ -42,6 +46,7 @@ services:
     environment:
       ConnectionStrings__DefaultConnection: Host=postgres;Database=lecture_search;Username=lecture_search;Password=lecture_search
       Storage__LocalPath: /data/videos
+      DataProtection__KeysPath: /data/protection-keys
       Media__FfmpegPath: ffmpeg
       Transcription__Command: whisper
       Transcription__Model: ${Transcription__Model:-base}
@@ -58,6 +63,7 @@ services:
       LLM__TokenEndpoint: ${LLM__TokenEndpoint:-}
     volumes:
       - video_data:/data/videos
+      - data_protection_keys:/data/protection-keys
     depends_on:
       postgres:
         condition: service_healthy
@@ -74,3 +80,4 @@ services:
 volumes:
   postgres_data:
   video_data:
+  data_protection_keys:

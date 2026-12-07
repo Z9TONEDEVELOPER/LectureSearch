@@ -1,11 +1,77 @@
+const vimeoPlayers = new WeakMap();
+let vimeoSdkPromise;
+
+const loadVimeoPlayerSdk = () => {
+    if (window.Vimeo?.Player) {
+        return Promise.resolve(window.Vimeo.Player);
+    }
+
+    if (vimeoSdkPromise) {
+        return vimeoSdkPromise;
+    }
+
+    vimeoSdkPromise = new Promise((resolve, reject) => {
+        const script = document.createElement("script");
+        script.src = "https://player.vimeo.com/api/player.js";
+        script.onload = () => window.Vimeo?.Player
+            ? resolve(window.Vimeo.Player)
+            : reject(new Error("Vimeo Player SDK did not initialize."));
+        script.onerror = () => reject(new Error("Could not load the Vimeo Player SDK."));
+        document.head.appendChild(script);
+    });
+
+    return vimeoSdkPromise;
+};
+
 window.lecturePlayer = {
     seek: (video, seconds) => {
         if (video && Number.isFinite(seconds)) {
             video.currentTime = Math.max(0, seconds);
         }
     },
+    seekEmbedded: async (frame, seconds) => {
+        if (!(frame instanceof HTMLIFrameElement) || !Number.isFinite(seconds)) {
+            return;
+        }
+
+        const url = new URL(frame.src);
+        const time = Math.max(0, seconds);
+        if (url.hostname === "www.youtube-nocookie.com") {
+            frame.contentWindow?.postMessage(JSON.stringify({
+                event: "command",
+                func: "seekTo",
+                args: [time, true]
+            }), url.origin);
+            return;
+        }
+
+        if (url.hostname === "player.vimeo.com") {
+            try {
+                const Player = await loadVimeoPlayerSdk();
+                let player = vimeoPlayers.get(frame);
+                if (!player) {
+                    player = new Player(frame);
+                    vimeoPlayers.set(frame, player);
+                }
+                await player.setCurrentTime(time);
+            } catch (error) {
+                console.warn("Could not seek Vimeo player.", error);
+            }
+            return;
+        }
+
+        if (url.hostname === "www.dailymotion.com") {
+            url.searchParams.set("start", Math.floor(time).toString());
+        } else if (url.hostname === "rutube.ru") {
+            url.searchParams.set("t", Math.floor(time).toString());
+        } else {
+            return;
+        }
+
+        frame.src = url.toString();
+    },
     attach: (video) => {
-        if (!video || video.lectureSearchTimeUpdate) {
+        if (!(video instanceof HTMLVideoElement) || video.lectureSearchTimeUpdate) {
             return;
         }
 
