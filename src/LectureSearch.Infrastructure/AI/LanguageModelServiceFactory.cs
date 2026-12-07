@@ -8,6 +8,26 @@ public static class LanguageModelServiceFactory
     private const string DefaultGigaChatEndpoint = "https://gigachat.devices.sberbank.ru/api/v1";
     private const string DefaultGigaChatTokenEndpoint = "https://ngw.devices.sberbank.ru:9443/api/v2/oauth";
 
+    public static bool TryGetUserProviderEndpoint(string provider, out string endpoint)
+    {
+        endpoint = provider.Trim().ToLowerInvariant() switch
+        {
+            "gemini" => "https://generativelanguage.googleapis.com/v1beta/openai",
+            "qwen" => "https://dashscope-intl.aliyuncs.com/compatible-mode/v1",
+            "openai" => "https://api.openai.com/v1",
+            "openrouter" => "https://openrouter.ai/api/v1",
+            _ => ""
+        };
+        return endpoint.Length > 0;
+    }
+
+    public static ILanguageModelService CreateUserConfigured(string provider, string model, string apiKey, HttpClient http)
+    {
+        if (!TryGetUserProviderEndpoint(provider, out var endpoint))
+            throw new InvalidOperationException("The selected language model provider is not supported.");
+        return new OpenAiCompatibleLanguageModelService(http, endpoint, model, apiKey);
+    }
+
     public static ILanguageModelService? Create(IConfiguration configuration, HttpClient http)
     {
         var provider = configuration["LLM:Provider"] ?? "OpenAICompatible";

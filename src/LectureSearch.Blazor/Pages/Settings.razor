@@ -1,0 +1,217 @@
+@page "/settings"
+@using System.Text.Json
+@using LectureSearch.Blazor.Services
+@inject LectureSearchApi Api
+@inject ILogger<Settings> Logger
+
+<PageTitle>Настройки моделей — LectureSearch</PageTitle>
+
+<section class="page-heading">
+    <div>
+        <p class="eyebrow">ВАШ АККАУНТ</p>
+        <h1>Настройки AI-модели</h1>
+        <p class="page-intro">Подключите провайдера для создания конспектов и оглавлений.</p>
+    </div>
+</section>
+
+@if (_loading)
+{
+    <div class="loading-panel"><span class="spinner-border spinner-border-sm" role="status"></span> Загружаем настройки…</div>
+}
+else if (!_authenticated)
+{
+    <section class="panel settings-panel">
+        <h2>Войдите в аккаунт</h2>
+        <p>Настройки API-ключа сохраняются отдельно для вашего аккаунта.</p>
+        <a class="btn btn-primary" href="/login">Войти</a>
+    </section>
+}
+else
+{
+    <section class="panel settings-panel">
+        <h2>Провайдер конспектов</h2>
+        <p class="text-muted">Ключ шифруется перед сохранением. Его значение не показывается после записи и не сохраняется в браузере.</p>
+
+        @if (!string.IsNullOrWhiteSpace(_message))
+        {
+            <div class="alert @(_saved ? "alert-success" : "alert-danger")" role="status">@_message</div>
+        }
+
+        <div class="form-stack">
+            <div>
+                <label class="form-label" for="llm-provider">Провайдер</label>
+                <select id="llm-provider" class="form-select" @bind="_provider">
+                    <option value="Gemini">Google Gemini</option>
+                    <option value="Qwen">Qwen / DashScope</option>
+                    <option value="OpenAI">OpenAI</option>
+                    <option value="OpenRouter">OpenRouter</option>
+                </select>
+            </div>
+            <div>
+                <label class="form-label" for="llm-model">Модель</label>
+                <InputText id="llm-model" class="form-control" @bind-Value="_model" placeholder="Например, gemini-3-flash-preview" />
+                <div class="form-hint">Укажите точное имя модели, доступное вашему ключу и тарифу.</div>
+            </div>
+            <div>
+                <label class="form-label" for="llm-api-key">API-ключ</label>
+                <InputText id="llm-api-key" class="form-control" type="password" autocomplete="new-password"
+                           @bind-Value="_apiKey" placeholder="@(_hasApiKey ? "Ключ сохранён — пустое поле оставит его без изменений" : "Вставьте API-ключ")" />
+            </div>
+            <div class="settings-key-status">
+                <span class="@(_hasApiKey ? "status-pill status-ready" : "status-pill status-progress")">
+                    @(_hasApiKey ? "Ключ сохранён" : "Ключ не настроен")
+                </span>
+                @if (_serverProviderConfigured)
+                {
+                    <span class="text-muted">Также настроен серверный провайдер; пользовательский ключ будет иметь приоритет.</span>
+                }
+            </div>
+            <div class="settings-actions">
+                <button class="btn btn-primary" disabled="@_saving" @onclick="SaveAsync">
+                    @if (_saving) { <span class="spinner-border spinner-border-sm me-2" aria-hidden="true"></span> }
+                    Сохранить настройки
+                </button>
+                @if (_hasApiKey)
+                {
+                    <button class="btn btn-outline-danger" disabled="@_saving" @onclick="ClearAsync">Удалить сохранённый ключ</button>
+                }
+            </div>
+        </div>
+        <div class="privacy-note settings-privacy"><span>i</span><p>Ключ хранится в базе в зашифрованном виде. Для его расшифровки API и Worker используют общий постоянный ключ защиты в Docker volume. Не удаляйте этот volume: без него сохранённые ключи нельзя будет восстановить.</p></div>
+    </section>
+}
+
+@code {
+    private const string SettingsPath = "api/v1/account/language-model";
+    private bool _loading = true;
+    private bool _authenticated;
+    private bool _saving;
+    private bool _saved;
+    private bool _hasApiKey;
+    private bool _serverProviderConfigured;
+    private string _provider = "Gemini";
+    private string _model = "";
+    private string _apiKey = "";
+    private string _message = "";
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            await Api.RestoreSessionAsync();
+            _authenticated = Api.IsAuthenticated;
+            if (!_authenticated) return;
+
+            using var response = await Api.GetResponseAsync(SettingsPath);
+            if (!response.IsSuccessStatusCode)
+            {
+                _message = "Не удалось загрузить настройки модели.";
+                return;
+            }
+
+            using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+            var root = document.RootElement;
+            _provider = root.GetProperty("provider").GetString() is { Length: > 0 } provider ? provider : "Gemini";
+            _model = root.GetProperty("model").GetString() ?? "";
+            _hasApiKey = root.GetProperty("hasApiKey").GetBoolean();
+            _serverProviderConfigured = root.GetProperty("serverProviderConfigured").GetBoolean();
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Failed to load language model settings");
+            _message = "Не удалось подключиться к сервису настроек.";
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private async Task SaveAsync()
+    {
+        _saving = true;
+        _saved = false;
+        _message = "";
+        try
+        {
+            using var response = await Api.PutAsync(SettingsPath, new
+            {
+                provider = _provider,
+                model = _model,
+                apiKey = _apiKey,
+                clearApiKey = false
+            });
+            if (!response.IsSuccessStatusCode)
+            {
+                _message = await ReadErrorAsync(response);
+                return;
+            }
+
+            _apiKey = "";
+            _hasApiKey = true;
+            _saved = true;
+            _message = "Настройки сохранены. Новые задачи будут использовать выбранную модель.";
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Failed to save language model settings");
+            _message = "Не удалось сохранить настройки.";
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    private async Task ClearAsync()
+    {
+        _saving = true;
+        _saved = false;
+        _message = "";
+        try
+        {
+            using var response = await Api.PutAsync(SettingsPath, new
+            {
+                provider = _provider,
+                model = string.IsNullOrWhiteSpace(_model) ? "unused" : _model,
+                apiKey = "",
+                clearApiKey = true
+            });
+            if (!response.IsSuccessStatusCode)
+            {
+                _message = await ReadErrorAsync(response);
+                return;
+            }
+
+            _hasApiKey = false;
+            _apiKey = "";
+            _model = "";
+            _saved = true;
+            _message = "Сохранённый ключ удалён. Если задан серверный провайдер, он будет использоваться по умолчанию.";
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Failed to clear language model API key");
+            _message = "Не удалось удалить сохранённый ключ.";
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    private static async Task<string> ReadErrorAsync(HttpResponseMessage response)
+    {
+        var body = await response.Content.ReadAsStringAsync();
+        try
+        {
+            using var document = JsonDocument.Parse(body);
+            if (document.RootElement.TryGetProperty("detail", out var detail))
+                return detail.GetString() ?? "Запрос отклонён.";
+            if (document.RootElement.TryGetProperty("title", out var title))
+                return title.GetString() ?? "Запрос отклонён.";
+        }
+        catch (JsonException) { }
+        return $"Сервер отклонил запрос ({(int)response.StatusCode}).";
+    }
+}

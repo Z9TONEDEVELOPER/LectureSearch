@@ -5,6 +5,8 @@ using LectureSearch.Application.Abstractions.Storage;
 using LectureSearch.Domain.Entities;
 using LectureSearch.Domain.Enums;
 using LectureSearch.Infrastructure.Persistence;
+using LectureSearch.Infrastructure.AI;
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
 using Pgvector;
 using System.Text;
@@ -194,6 +196,11 @@ public sealed class Worker : BackgroundService
             await db.SaveChangesAsync(ct);
             await GenerateSummaryAndOutlineAsync(services, video, result.Segments, ct);
 
+            if (video.DeleteMediaAfterProcessing && video.MediaAvailable)
+            {
+                await storage.DeleteAsync(video.StorageKey, ct);
+                video.MarkMediaDeleted();
+            }
             video.UpdateStatus(VideoStatus.Ready);
             await db.SaveChangesAsync(ct);
         }
@@ -216,19 +223,47 @@ public sealed class Worker : BackgroundService
         if (blocks.Count == 0) return;
 
         var configuration = services.GetRequiredService<IConfiguration>();
-        var provider = configuration["LLM:Provider"] ?? "OpenAICompatible";
-        var model = configuration["LLM:Model"] ?? "configured-model";
+        var userSettings = await db.UserLanguageModelSettings.AsNoTracking()
+            .SingleOrDefaultAsync(x => x.OwnerId == video.OwnerId, ct);
+        var provider = userSettings?.Provider ?? configuration["LLM:Provider"] ?? "OpenAICompatible";
+        var model = userSettings?.Model ?? configuration["LLM:Model"] ?? "configured-model";
         var summary = new LectureSummary(video.Id, provider, model, "summary-v2");
         db.Summaries.Add(summary);
         await db.SaveChangesAsync(ct);
 
-        var languageModel = services.GetService<ILanguageModelService>();
+        HttpClient? userHttpClient = null;
+        ILanguageModelService? languageModel;
+        if (userSettings is null)
+        {
+            languageModel = services.GetService<ILanguageModelService>();
+        }
+        else
+        {
+            try
+            {
+                var protectionProvider = services.GetRequiredService<IDataProtectionProvider>();
+                var apiKey = protectionProvider.CreateProtector("LectureSearch.UserLanguageModelApiKey.v1")
+                    .Unprotect(userSettings.ProtectedApiKey);
+                userHttpClient = new HttpClient { Timeout = TimeSpan.FromMinutes(3) };
+                languageModel = LanguageModelServiceFactory.CreateUserConfigured(
+                    userSettings.Provider, userSettings.Model, apiKey, userHttpClient);
+            }
+            catch (CryptographicException ex)
+            {
+                summary.MarkUnavailable();
+                AddFallbackSections(db, video.Id, blocks);
+                await db.SaveChangesAsync(ct);
+                _logger.LogError(ex, "Unable to decrypt the saved language model key for video {VideoId}", video.Id);
+                return;
+            }
+        }
         if (languageModel is null)
         {
             summary.MarkUnavailable();
             AddFallbackSections(db, video.Id, blocks);
             await db.SaveChangesAsync(ct);
             _logger.LogWarning("No LLM provider is configured; saved a transcript-derived outline for video {VideoId}", video.Id);
+            userHttpClient?.Dispose();
             return;
         }
 
@@ -281,6 +316,10 @@ public sealed class Worker : BackgroundService
             AddFallbackSections(db, video.Id, blocks);
             await db.SaveChangesAsync(ct);
             _logger.LogWarning(ex, "AI summary generation failed for video {VideoId} using {Provider}/{Model}; saved a transcript-derived outline", video.Id, provider, model);
+        }
+        finally
+        {
+            userHttpClient?.Dispose();
         }
     }
 

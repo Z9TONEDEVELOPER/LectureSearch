@@ -76,4 +76,35 @@ public sealed class DomainRulesTests
         Assert.DoesNotContain("SourceUrl", serialized);
         Assert.DoesNotContain("https://youtu.be", serialized);
     }
+
+    [Theory]
+    [InlineData("https://www.youtube.com/watch?v=abc_123-xyZ", "https://www.youtube-nocookie.com/embed/abc_123-xyZ?enablejsapi=1")]
+    [InlineData("https://youtu.be/abc_123-xyZ", "https://www.youtube-nocookie.com/embed/abc_123-xyZ?enablejsapi=1")]
+    [InlineData("https://vimeo.com/123456", "https://player.vimeo.com/video/123456")]
+    [InlineData("https://www.dailymotion.com/video/x7abc12_title", "https://www.dailymotion.com/embed/video/x7abc12")]
+    [InlineData("https://rutube.ru/video/abc123/", "https://rutube.ru/play/embed/abc123")]
+    public void Video_source_policy_builds_provider_embed_urls(string sourceUrl, string expectedEmbedUrl)
+    {
+        Assert.True(VideoSourceUrlPolicy.TryCreateEmbedUrl(sourceUrl, out var embedUrl));
+        Assert.Equal(expectedEmbedUrl, embedUrl);
+    }
+
+    [Fact]
+    public void Video_source_policy_does_not_create_embed_urls_for_unrecognized_paths()
+    {
+        Assert.False(VideoSourceUrlPolicy.TryCreateEmbedUrl("https://vk.com/video-1_2", out _));
+        Assert.False(VideoSourceUrlPolicy.TryCreateEmbedUrl("https://youtube.com/embed/../../evil", out _));
+    }
+
+    [Fact]
+    public void Video_retention_can_be_disabled_after_processing()
+    {
+        var video = new Video(Guid.NewGuid(), "Lecture", null, "video.mp4", "storage-key",
+            "video/mp4", 100, "checksum");
+        video.SetDeleteMediaAfterProcessing(true);
+        video.MarkMediaDeleted();
+
+        Assert.True(video.DeleteMediaAfterProcessing);
+        Assert.False(video.MediaAvailable);
+    }
 }

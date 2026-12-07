@@ -103,6 +103,9 @@ public sealed class VideosController : ControllerBase
         var checksum = Convert.ToHexString(hash.GetHashAndReset()).ToLowerInvariant();
         var video = new Video(GetOwnerId(), title, Request.Form["description"].FirstOrDefault(),
             file.FileName, key, mimeType, file.Length, checksum);
+        video.SetDeleteMediaAfterProcessing(
+            bool.TryParse(Request.Form["deleteAfterProcessing"].FirstOrDefault(), out var deleteAfterProcessing) &&
+            deleteAfterProcessing);
 
         var job = new ProcessingJob(video.Id, int.Parse(_config["Processing:MaxAttempts"] ?? "3"));
         video.Queue();
@@ -138,6 +141,7 @@ public sealed class VideosController : ControllerBase
             return ValidationProblem("Description cannot exceed 5000 characters");
 
         var video = new Video(GetOwnerId(), request.Url, request.Title, request.Description);
+        video.SetDeleteMediaAfterProcessing(request.DeleteAfterProcessing);
         var job = new ProcessingJob(video.Id, int.Parse(_config["Processing:MaxAttempts"] ?? "3"));
         video.Queue();
         _db.Videos.Add(video);
@@ -159,7 +163,18 @@ public sealed class VideosController : ControllerBase
         var video = await _db.Videos.AsNoTracking().FirstOrDefaultAsync(x => x.Id == id, ct);
         if (video is null) return NotFound();
         if (!CanAccess(video)) return StatusCode(403);
-        return Ok(video);
+        VideoSourceUrlPolicy.TryCreateEmbedUrl(video.SourceUrl, out var embedUrl);
+        return Ok(new
+        {
+            video.Id,
+            video.Title,
+            video.Description,
+            video.Status,
+            video.ErrorMessage,
+            video.MediaAvailable,
+            sourceUrl = video.SourceUrl,
+            embedUrl
+        });
     }
 
     [HttpGet("{id:guid}/status")]
@@ -254,6 +269,7 @@ public sealed class VideosController : ControllerBase
 
         var video = await _db.Videos.AsNoTracking().FirstOrDefaultAsync(x => x.Id == id, ct);
         if (video is null) return NotFound();
+        if (!video.MediaAvailable) return StatusCode(StatusCodes.Status410Gone);
 
         var stream = await _storage.OpenReadAsync(video.StorageKey, ct);
         return File(stream, video.MimeType, enableRangeProcessing: true);
@@ -270,5 +286,6 @@ public sealed class VideosController : ControllerBase
     private static bool IsMp4(byte[] data) => data.Length >= 12 && data[4] == 0x66 && data[5] == 0x74 && data[6] == 0x79 && data[7] == 0x70;
     private static bool IsWebM(byte[] data) => data.Length >= 4 && data[0] == 0x1A && data[1] == 0x45 && data[2] == 0xDF && data[3] == 0xA3;
 
-    public sealed record VideoUrlImportRequest(string Url, string? Title, string? Description);
+    public sealed record VideoUrlImportRequest(
+        string Url, string? Title, string? Description, bool DeleteAfterProcessing = false);
 }

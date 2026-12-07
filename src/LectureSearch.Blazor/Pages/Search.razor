@@ -13,14 +13,14 @@
 </section>
 
 <div class="search-box">
-    <input class="form-control" @bind="_query" @onkeydown="HandleKeyDown"
+    <input class="form-control" value="@_query" @oninput="OnQueryInput" @onkeydown="HandleKeyDown"
            aria-label="Поисковый запрос" placeholder="Например: как работает обратное распространение ошибки" />
     <select class="form-select" @bind="_mode" aria-label="Тип поиска">
         <option value="hybrid">Гибридный поиск</option>
         <option value="semantic">По смыслу</option>
         <option value="fulltext">Точные слова</option>
     </select>
-    <button class="btn btn-primary" disabled="@_searching || string.IsNullOrWhiteSpace(_query)" @onclick="RunSearch">
+    <button type="button" class="btn btn-primary" disabled="@_searching" @onclick="RunSearch">
         @if (_searching) { <span class="spinner-border spinner-border-sm me-2" aria-hidden="true"></span> }
         Найти <span>→</span>
     </button>
@@ -77,7 +77,7 @@ else if (_results.Count > 0)
                 _results.Clear();
                 _error = response.StatusCode == System.Net.HttpStatusCode.Unauthorized
                     ? "Войдите в систему, чтобы искать по своей библиотеке."
-                    : "Не удалось выполнить поиск. Попробуйте ещё раз.";
+                    : await ReadSearchErrorAsync(response);
                 _searched = true;
                 return;
             }
@@ -111,7 +111,27 @@ else if (_results.Count > 0)
         await RunSearch();
     }
 
+    private void OnQueryInput(ChangeEventArgs args) =>
+        _query = args.Value?.ToString() ?? "";
+
     private Task HandleKeyDown(KeyboardEventArgs args) => args.Key == "Enter" ? RunSearch() : Task.CompletedTask;
+
+    private static async Task<string> ReadSearchErrorAsync(HttpResponseMessage response)
+    {
+        try
+        {
+            using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+            if (document.RootElement.TryGetProperty("detail", out var detail) &&
+                !string.IsNullOrWhiteSpace(detail.GetString()))
+                return detail.GetString()!;
+            if (document.RootElement.TryGetProperty("title", out var title) &&
+                !string.IsNullOrWhiteSpace(title.GetString()))
+                return title.GetString()!;
+        }
+        catch (JsonException) { }
+
+        return "Не удалось выполнить поиск. Попробуйте ещё раз.";
+    }
 
     private static string FormatTime(decimal seconds)
     {

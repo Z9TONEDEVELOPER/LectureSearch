@@ -26,6 +26,7 @@ appsettings.Local.json
 
 # Documentation (local task files)
 *.md
+!README.md
 
 # Databases and local data
 *.db

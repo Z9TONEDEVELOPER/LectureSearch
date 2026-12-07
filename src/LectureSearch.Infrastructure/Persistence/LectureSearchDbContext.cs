@@ -22,6 +22,7 @@ public sealed class LectureSearchDbContext : IdentityDbContext<ApplicationUser, 
     public DbSet<LectureSection> Sections => Set<LectureSection>();
     public DbSet<ProcessingJob> ProcessingJobs => Set<ProcessingJob>();
     public DbSet<RefreshToken> RefreshTokens => Set<RefreshToken>();
+    public DbSet<UserLanguageModelSettings> UserLanguageModelSettings => Set<UserLanguageModelSettings>();
 
     protected override void OnModelCreating(ModelBuilder b)
     {
@@ -36,7 +37,20 @@ public sealed class LectureSearchDbContext : IdentityDbContext<ApplicationUser, 
             e.Property(x => x.StorageKey).HasMaxLength(1000).IsRequired();
             e.Property(x => x.MimeType).HasMaxLength(100).IsRequired();
             e.Property(x => x.Status).HasConversion<string>().HasMaxLength(40);
+            e.Property(x => x.MediaAvailable).HasDefaultValue(true);
             e.HasIndex(x => new { x.OwnerId, x.CreatedAt });
+        });
+
+        b.Entity<UserLanguageModelSettings>(e =>
+        {
+            e.ToTable("UserLanguageModelSettings");
+            e.HasKey(x => x.OwnerId);
+            e.Property(x => x.Provider).HasMaxLength(40).IsRequired();
+            e.Property(x => x.Model).HasMaxLength(200).IsRequired();
+            e.Property(x => x.ProtectedApiKey).HasMaxLength(6000).IsRequired();
+            e.HasOne<ApplicationUser>().WithOne()
+                .HasForeignKey<UserLanguageModelSettings>(x => x.OwnerId)
+                .OnDelete(DeleteBehavior.Cascade);
         });
 
         b.Entity<Transcript>(e =>

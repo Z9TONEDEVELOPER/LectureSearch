@@ -33,7 +33,13 @@ public sealed class TranscriptsController : ControllerBase
     }
 
     [HttpGet("segments")]
-    public async Task<IActionResult> Segments(Guid videoId, [FromQuery] int page = 1, [FromQuery] int pageSize = 100, CancellationToken ct = default)
+    public async Task<IActionResult> Segments(
+        Guid videoId,
+        [FromQuery] int page = 1,
+        [FromQuery] int pageSize = 100,
+        [FromQuery] int? offset = null,
+        [FromQuery] int? limit = null,
+        CancellationToken ct = default)
     {
         var video = await _db.Videos.AsNoTracking().FirstOrDefaultAsync(x => x.Id == videoId, ct);
         if (video is null) return NotFound();
@@ -43,8 +49,10 @@ public sealed class TranscriptsController : ControllerBase
         if (transcript is null) return Ok(new { total = 0, items = Array.Empty<TranscriptSegment>() });
         var query = _db.TranscriptSegments.AsNoTracking().Where(x => x.TranscriptId == transcript.Id);
         var total = await query.CountAsync(ct);
-        var items = await query.OrderBy(x => x.Sequence).Skip((Math.Max(page, 1) - 1) * pageSize).Take(pageSize).ToListAsync(ct);
-        return Ok(new { total, page, pageSize, items });
+        var take = Math.Clamp(limit ?? pageSize, 1, 200);
+        var skip = Math.Max(offset ?? (Math.Max(page, 1) - 1) * take, 0);
+        var items = await query.OrderBy(x => x.Sequence).Skip(skip).Take(take).ToListAsync(ct);
+        return Ok(new { total, offset = skip, limit = take, items });
     }
 
     private bool CanAccess(Video video)

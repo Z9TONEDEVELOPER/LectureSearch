@@ -17,11 +17,13 @@ public sealed class SearchController : ControllerBase
 {
     private readonly LectureSearchDbContext _db;
     private readonly IEmbeddingService _embeddings;
+    private readonly ILogger<SearchController> _logger;
 
-    public SearchController(LectureSearchDbContext db, IEmbeddingService embeddings)
+    public SearchController(LectureSearchDbContext db, IEmbeddingService embeddings, ILogger<SearchController> logger)
     {
         _db = db;
         _embeddings = embeddings;
+        _logger = logger;
     }
 
     [HttpPost]
@@ -52,11 +54,45 @@ public sealed class SearchController : ControllerBase
         var isAdmin = User.IsInRole("Administrator");
         var includeVector = mode is "hybrid" or "semantic";
         var includeText = mode is "hybrid" or "fulltext";
-        var vectorValues = includeVector
-            ? await _embeddings.GenerateQueryAsync(request.Query.Trim(), ct)
-            : new float[768];
+        float[] vectorValues;
+        try
+        {
+            vectorValues = includeVector
+                ? await _embeddings.GenerateQueryAsync(request.Query.Trim(), ct)
+                : new float[768];
+        }
+        catch (HttpRequestException ex)
+        {
+            _logger.LogError(ex, "Search embedding provider request failed");
+            return StatusCode(StatusCodes.Status503ServiceUnavailable, new ProblemDetails
+            {
+                Title = "Сервис эмбеддингов недоступен.",
+                Detail = "Проверьте адрес и доступность Embedding__Endpoint из контейнера API.",
+                Status = StatusCodes.Status503ServiceUnavailable
+            });
+        }
+        catch (InvalidOperationException ex)
+        {
+            _logger.LogError(ex, "Search embedding provider returned an invalid response");
+            return StatusCode(StatusCodes.Status503ServiceUnavailable, new ProblemDetails
+            {
+                Title = "Сервис эмбеддингов вернул некорректный ответ.",
+                Detail = "Проверьте модель и размерность эмбеддингов в конфигурации.",
+                Status = StatusCodes.Status503ServiceUnavailable
+            });
+        }
+
         if (vectorValues.Length != _embeddings.Dimensions || vectorValues.Length != 768)
-            throw new InvalidOperationException("Embedding provider returned an unexpected vector dimension");
+        {
+            _logger.LogError("Search embedding provider returned {Dimensions} dimensions; expected {ExpectedDimensions}",
+                vectorValues.Length, _embeddings.Dimensions);
+            return StatusCode(StatusCodes.Status503ServiceUnavailable, new ProblemDetails
+            {
+                Title = "Сервис эмбеддингов вернул несовместимую размерность.",
+                Detail = "Текущий поисковый индекс требует 768 измерений.",
+                Status = StatusCodes.Status503ServiceUnavailable
+            });
+        }
 
         var vector = new Vector(vectorValues);
         var videoIds = request.VideoIds ?? [];
